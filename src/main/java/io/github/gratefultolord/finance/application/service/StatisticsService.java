@@ -1,5 +1,6 @@
 package io.github.gratefultolord.finance.application.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
@@ -7,6 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import io.github.gratefultolord.finance.application.dto.FinanceSummary;
 import io.github.gratefultolord.finance.application.dto.TransactionFilter;
 import io.github.gratefultolord.finance.application.session.UserSession;
 import io.github.gratefultolord.finance.core.model.Transaction;
@@ -35,6 +37,22 @@ public final class StatisticsService {
                 .filter(transaction -> filter.type() == null || transaction.getType() == filter.type())
                 .filter(transaction -> !restrictCategories || categoryIds.contains(transaction.getCategoryId()))
                 .toList();
+    }
+
+    /** Summarizes income, expenses, and their difference for the selected transactions. */
+    public FinanceSummary getSummary(TransactionFilter filter) {
+        List<Transaction> transactions = getTransactions(filter);
+        BigDecimal totalIncome = BigDecimal.ZERO;
+        BigDecimal totalExpenses = BigDecimal.ZERO;
+
+        for (Transaction transaction : transactions) {
+            switch (transaction.getType()) {
+                case INCOME -> totalIncome = totalIncome.add(transaction.getAmount());
+                case EXPENSE -> totalExpenses = totalExpenses.add(transaction.getAmount());
+            }
+        }
+
+        return new FinanceSummary(totalIncome, totalExpenses, totalIncome.subtract(totalExpenses));
     }
 
     private Wallet requireWallet() {

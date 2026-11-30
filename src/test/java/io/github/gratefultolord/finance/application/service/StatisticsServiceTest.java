@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import io.github.gratefultolord.finance.application.dto.FinanceSummary;
 import io.github.gratefultolord.finance.application.dto.TransactionFilter;
 import io.github.gratefultolord.finance.application.session.UserSession;
 import io.github.gratefultolord.finance.core.model.Category;
@@ -71,6 +72,50 @@ class StatisticsServiceTest {
     void shouldRequireActiveSessionBeforeValidatingFilter() {
         assertThrows(IllegalStateException.class, () -> statisticsService.getTransactions(TransactionFilter.all()));
         assertThrows(IllegalStateException.class, () -> statisticsService.getTransactions(null));
+    }
+
+    @Test
+    void shouldSummarizeEmptyWalletAsZero() {
+        startSession();
+
+        assertSummary(statisticsService.getSummary(TransactionFilter.all()), "0", "0", "0");
+    }
+
+    @Test
+    void shouldSummarizeFractionalAmountsWithoutRounding() {
+        Wallet wallet = startSession();
+        Category salary = wallet.createCategory(SALARY, TransactionType.INCOME);
+        Category food = wallet.createCategory(FOOD, TransactionType.EXPENSE);
+        LocalDateTime date = NOVEMBER_START.atStartOfDay();
+        addTransaction(wallet, salary, "100.1", date);
+        addTransaction(wallet, salary, "0.2", date.plusHours(1));
+        addTransaction(wallet, food, "0.0001", date.plusHours(2));
+        addTransaction(wallet, food, "3.005", date.plusHours(3));
+
+        assertSummary(statisticsService.getSummary(TransactionFilter.all()), "100.3", "3.0051", "97.2949");
+    }
+
+    @Test
+    void shouldCalculateZeroBalanceWhenIncomeAndExpensesAreEqual() {
+        Wallet wallet = startSession();
+        Category salary = wallet.createCategory(SALARY, TransactionType.INCOME);
+        Category food = wallet.createCategory(FOOD, TransactionType.EXPENSE);
+        addTransaction(wallet, salary, "100.00", NOVEMBER_START.atStartOfDay());
+        addTransaction(wallet, food, "100", NOVEMBER_START.atTime(12, 0));
+
+        assertSummary(statisticsService.getSummary(TransactionFilter.all()), "100", "100", "0");
+    }
+
+    @Test
+    void shouldValidateSessionBeforeSummaryFilter() {
+        assertThrows(IllegalStateException.class, () -> statisticsService.getSummary(TransactionFilter.all()));
+        assertThrows(IllegalStateException.class, () -> statisticsService.getSummary(null));
+
+        startSession();
+
+        assertThrows(NullPointerException.class, () -> statisticsService.getSummary(null));
+        session.clear();
+        assertThrows(IllegalStateException.class, () -> statisticsService.getSummary(TransactionFilter.all()));
     }
 
     @Nested
@@ -325,6 +370,141 @@ class StatisticsServiceTest {
             assertEquals(List.of(earlyFoodExpense, lateFoodExpense), alicesResult);
             assertEquals(alicesResult, statisticsService.getTransactions(filter));
         }
+
+        @Test
+        void shouldSummarizeFullTransactionHistory() {
+            assertSummary(statisticsService.getSummary(TransactionFilter.all()), "63000", "7400", "55600");
+        }
+
+        @Test
+        void shouldSummarizeSelectedPeriod() {
+            TransactionFilter filter = new TransactionFilter(NOVEMBER_START, NOVEMBER_END, null, Set.of());
+
+            assertSummary(statisticsService.getSummary(filter), "63000", "6500", "56500");
+        }
+
+        @Test
+        void shouldSummarizeWithStartDateOnly() {
+            TransactionFilter filter = new TransactionFilter(NOVEMBER_START.plusDays(9), null, null, Set.of());
+
+            assertSummary(statisticsService.getSummary(filter), "3000", "6100", "-3100");
+        }
+
+        @Test
+        void shouldSummarizeWithEndDateOnly() {
+            TransactionFilter filter = new TransactionFilter(null, NOVEMBER_START.plusDays(4), null, Set.of());
+
+            assertSummary(statisticsService.getSummary(filter), "60000", "1300", "58700");
+        }
+
+        @Test
+        void shouldSummarizeSingleDay() {
+            LocalDate day = NOVEMBER_START.plusDays(4);
+            TransactionFilter filter = new TransactionFilter(day, day, null, Set.of());
+
+            assertSummary(statisticsService.getSummary(filter), "0", "800", "-800");
+        }
+
+        @Test
+        void shouldSummarizeOnlyIncome() {
+            TransactionFilter filter = new TransactionFilter(null, null, TransactionType.INCOME, Set.of());
+
+            assertSummary(statisticsService.getSummary(filter), "63000", "0", "63000");
+        }
+
+        @Test
+        void shouldSummarizeOnlyExpenses() {
+            TransactionFilter filter = new TransactionFilter(null, null, TransactionType.EXPENSE, Set.of());
+
+            assertSummary(statisticsService.getSummary(filter), "0", "7400", "-7400");
+        }
+
+        @Test
+        void shouldSummarizeSingleCategory() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(FOOD));
+
+            assertSummary(statisticsService.getSummary(filter), "0", "2900", "-2900");
+        }
+
+        @Test
+        void shouldSummarizeMultipleCategories() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(FOOD, TRANSPORT));
+
+            assertSummary(statisticsService.getSummary(filter), "0", "4400", "-4400");
+        }
+
+        @Test
+        void shouldSummarizeUsingAllFilterCriteria() {
+            TransactionFilter filter = new TransactionFilter(NOVEMBER_START, NOVEMBER_END, TransactionType.EXPENSE,
+                    Set.of(FOOD, TRANSPORT, SALARY));
+
+            assertSummary(statisticsService.getSummary(filter), "0", "3500", "-3500");
+        }
+
+        @Test
+        void shouldSummarizeKnownCategoriesWhenSomeNamesAreUnknown() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(TRANSPORT, TRAVEL));
+
+            assertSummary(statisticsService.getSummary(filter), "0", "1500", "-1500");
+        }
+
+        @Test
+        void shouldReturnZeroSummaryWhenAllRequestedCategoriesAreUnknown() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(TRAVEL, "Связь"));
+
+            assertSummary(statisticsService.getSummary(filter), "0", "0", "0");
+        }
+
+        @Test
+        void shouldReturnZeroSummaryForPeriodWithoutTransactions() {
+            LocalDate day = NOVEMBER_START.plusDays(1);
+            TransactionFilter filter = new TransactionFilter(day, day, null, Set.of());
+
+            assertSummary(statisticsService.getSummary(filter), "0", "0", "0");
+        }
+
+        @Test
+        void shouldKeepPreviousSummaryUnchangedAfterNewTransaction() {
+            TransactionFilter filter = new TransactionFilter(NOVEMBER_START, NOVEMBER_END, null, Set.of());
+            FinanceSummary before = statisticsService.getSummary(filter);
+
+            addTransaction(wallet, food, "200", NOVEMBER_END.atTime(13, 0));
+
+            assertSummary(before, "63000", "6500", "56500");
+            assertSummary(statisticsService.getSummary(filter), "63000", "6700", "56300");
+        }
+
+        @Test
+        void shouldMatchFinanceServiceWhenSummarizingAllTransactions() {
+            FinanceSummary fullSummary = new FinanceService(session).getSummary();
+
+            FinanceSummary filteredSummary = statisticsService.getSummary(TransactionFilter.all());
+
+            assertEquals(0, fullSummary.totalIncome().compareTo(filteredSummary.totalIncome()));
+            assertEquals(0, fullSummary.totalExpenses().compareTo(filteredSummary.totalExpenses()));
+            assertEquals(0, fullSummary.balance().compareTo(filteredSummary.balance()));
+        }
+
+        @Test
+        void shouldIsolateSummariesWhenSwitchingUsers() {
+            User alice = session.requireCurrentUser();
+            TransactionFilter filter = new TransactionFilter(NOVEMBER_START, NOVEMBER_END, null, Set.of(FOOD));
+            assertSummary(statisticsService.getSummary(filter), "0", "2000", "-2000");
+
+            session.clear();
+            User bob = User.create("bob", PASSWORD_HASH);
+            session.start(bob);
+            assertSummary(statisticsService.getSummary(filter), "0", "0", "0");
+            Wallet bobsWallet = bob.getWallet();
+            Category bobsFood = bobsWallet.createCategory(FOOD, TransactionType.EXPENSE);
+            addTransaction(bobsWallet, bobsFood, "2500", NOVEMBER_START.atTime(10, 0));
+            assertSummary(statisticsService.getSummary(filter), "0", "2500", "-2500");
+
+            session.clear();
+            session.start(alice);
+
+            assertSummary(statisticsService.getSummary(filter), "0", "2000", "-2000");
+        }
     }
 
     private Wallet startSession() {
@@ -338,5 +518,16 @@ class StatisticsServiceTest {
                 category.getId(), createdAt);
         wallet.addTransaction(transaction);
         return transaction;
+    }
+
+    private static void assertSummary(FinanceSummary summary, String income, String expenses, String balance) {
+        assertAmount(income, summary.totalIncome());
+        assertAmount(expenses, summary.totalExpenses());
+        assertAmount(balance, summary.balance());
+    }
+
+    private static void assertAmount(String expected, BigDecimal actual) {
+        assertEquals(0, new BigDecimal(expected).compareTo(actual),
+                () -> "Expected amount " + expected + " but was " + actual);
     }
 }
