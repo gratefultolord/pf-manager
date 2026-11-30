@@ -1,0 +1,20 @@
+# Maven build artifacts
+target/
+
+# Java compiled files
+*.class
+
+# VS Code
+.vscode/
+.classpath
+.project
+.settings/
+
+# macOS
+.DS_Store
+
+# Application data
+data/
+
+# Logs
+*.log
