@@ -235,6 +235,32 @@ class JsonSnapshotStorageTest {
     }
 
     @Test
+    void shouldRejectMalformedPasswordEncodingWhenLoadingOrRecovering() throws IOException {
+        String badEncoding = "malformed-test-encoding";
+        var production = JsonSnapshotStorage.withPasswordHashValidation(directory, Pbkdf2PasswordHasher::validateEncoding);
+        try (StorageLock lock = StorageLock.acquire(directory)) {
+            storage.saveAll(List.of(User.create("alice", badEncoding)));
+            byte[] malformedPointer = Files.readAllBytes(currentFile);
+            StorageException failure = assertThrows(StorageException.class, production::loadAll);
+            assertTrue(failure.getMessage().contains("Invalid password encoding"));
+            assertFalse(failure.getMessage().contains(badEncoding));
+            assertNull(failure.getCause());
+            assertArrayEquals(malformedPointer, Files.readAllBytes(currentFile));
+
+            char[] password = "test-only-password".toCharArray();
+            try {
+                production.saveAll(List.of(User.create("alice", new Pbkdf2PasswordHasher().hash(password))));
+            } finally {
+                Arrays.fill(password, '\0');
+            }
+            byte[] healthyPointer = Files.readAllBytes(currentFile);
+            assertThrows(StorageException.class, production::recoverPrevious);
+            assertArrayEquals(healthyPointer, Files.readAllBytes(currentFile));
+            assertEquals(List.of("alice"), usernames(production));
+        }
+    }
+
+    @Test
     void shouldNeverReplacePointerWithoutAValidPreviousSnapshot() throws IOException {
         try (StorageLock lock = StorageLock.acquire(directory)) {
             User alice = user("alice");

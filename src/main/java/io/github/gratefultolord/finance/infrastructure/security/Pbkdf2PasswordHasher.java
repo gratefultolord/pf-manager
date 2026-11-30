@@ -42,8 +42,26 @@ public final class Pbkdf2PasswordHasher implements PasswordHasher {
     @Override
     public boolean verify(char[] password, String encodedHash) {
         Objects.requireNonNull(password, "password must not be null");
-        Objects.requireNonNull(encodedHash, "encodedHash must not be null");
+        Encoding encoding = decodeEncoding(encodedHash);
+        try {
+            byte[] actualKey = deriveKey(password, encoding.salt(), encoding.iterations());
+            try {
+                return MessageDigest.isEqual(encoding.key(), actualKey);
+            } finally {
+                Arrays.fill(actualKey, (byte) 0);
+            }
+        } finally {
+            Arrays.fill(encoding.key(), (byte) 0);
+        }
+    }
 
+    /** Validates stored credentials without deriving a password or exposing the encoded value. */
+    public static void validateEncoding(String encodedHash) {
+        Arrays.fill(decodeEncoding(encodedHash).key(), (byte) 0);
+    }
+
+    private static Encoding decodeEncoding(String encodedHash) {
+        Objects.requireNonNull(encodedHash, "encodedHash must not be null");
         String[] parts = encodedHash.split("\\$", -1);
         if (parts.length != 4) {
             throw new IllegalArgumentException("encoded hash must have four components");
@@ -54,18 +72,11 @@ public final class Pbkdf2PasswordHasher implements PasswordHasher {
 
         int iterations = parseIterations(parts[1]);
         byte[] salt = decodeComponent(parts[2], SALT_LENGTH_BYTES, "salt");
-        byte[] expectedKey = decodeComponent(parts[3], KEY_LENGTH_BITS / Byte.SIZE, "derived key");
-        try {
-            byte[] actualKey = deriveKey(password, salt, iterations);
-            try {
-                return MessageDigest.isEqual(expectedKey, actualKey);
-            } finally {
-                Arrays.fill(actualKey, (byte) 0);
-            }
-        } finally {
-            Arrays.fill(expectedKey, (byte) 0);
-        }
+        byte[] key = decodeComponent(parts[3], KEY_LENGTH_BITS / Byte.SIZE, "derived key");
+        return new Encoding(iterations, salt, key);
     }
+
+    private record Encoding(int iterations, byte[] salt, byte[] key) { }
 
     private static int parseIterations(String value) {
         int iterations;

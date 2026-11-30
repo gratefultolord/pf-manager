@@ -242,6 +242,33 @@ class FileDataExchangeTest {
         assertEquals("old wallet", Files.readString(wallet));
     }
 
+    @Test
+    void shouldReplaceOnlyExternalHardLinkEntriesWithoutWritingToProtectedInodes() throws IOException {
+        Path data = Files.createDirectory(root.resolve("data"));
+        Path pointer = Files.writeString(data.resolve("CURRENT"), "old pointer");
+        Path lock = Files.writeString(data.resolve(".lock"), "old lock");
+        Path pointerAlias = root.resolve("pointer.json");
+        Path lockAlias = root.resolve("lock.csv");
+        try {
+            Files.createLink(pointerAlias, pointer);
+            Files.createLink(lockAlias, lock);
+        } catch (UnsupportedOperationException error) {
+            Assumptions.assumeTrue(false, "Hard links unavailable");
+        }
+        assertTrue(Files.isSameFile(pointer, pointerAlias));
+        assertTrue(Files.isSameFile(lock, lockAlias));
+
+        files().writeWallet(pointerAlias, JSON, example(), true);
+        files().writeWallet(lockAlias, CSV, example(), true);
+
+        assertFalse(Files.isSameFile(pointer, pointerAlias));
+        assertFalse(Files.isSameFile(lock, lockAlias));
+        assertEquals("old pointer", Files.readString(pointer));
+        assertEquals("old lock", Files.readString(lock));
+        assertWallet(example(), files().readWallet(pointerAlias, JSON));
+        assertWallet(example(), files().readWallet(lockAlias, CSV));
+    }
+
     private static Arguments bad(Format format, UnaryOperator<String> edit, String expected) {
         return Arguments.of(format, edit, expected);
     }

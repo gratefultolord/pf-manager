@@ -31,6 +31,7 @@ import io.github.gratefultolord.finance.core.model.User;
 import io.github.gratefultolord.finance.infrastructure.repository.InMemoryUserRepository;
 import io.github.gratefultolord.finance.infrastructure.security.Pbkdf2PasswordHasher;
 import io.github.gratefultolord.finance.infrastructure.storage.JsonSnapshotStorage;
+import io.github.gratefultolord.finance.infrastructure.storage.JsonWalletStorage;
 import io.github.gratefultolord.finance.infrastructure.storage.StorageLock;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -222,6 +223,41 @@ class PersistenceIntegrationTest {
         }
     }
 
+    @Test
+    void shouldRejectUnsavableChangesBeforeMutationAndPersistNextValidAmount() throws IOException {
+        Path pointer = directory.resolve("CURRENT");
+        try (Runtime application = new Runtime(directory)) {
+            application.run(join(ALICE_SETUP, "10"));
+            User alice = application.user("alice");
+            byte[] published = Files.readAllBytes(pointer);
+            String tooManyDigits = "1".repeat(10_001);
+            String tooLongName = "x".repeat(1_048_577);
+
+            String output = application.run("2", "alice", PASSWORD,
+                    "1", "1", "0." + "0".repeat(10_000) + "1",
+                    "2", "1", tooManyDigits,
+                    "6", "1", "1", tooManyDigits, "0",
+                    "5", "2", tooLongName, "2", "3", "1", tooLongName, "0", "3", "10");
+
+            assertEquals(5, output.lines().filter(line -> line.contains("Изменение превышает ограничения формата хранения.")).count());
+            assertContains(output, "Общие расходы: 4700.125", "Работа программы завершена.");
+            assertArrayEquals(published, Files.readAllBytes(pointer));
+            assertEquals(9, generationCount());
+            assertEquals(3, alice.getWallet().getTransactions().size());
+            assertEquals(3, alice.getWallet().getCategories().size());
+            var food = alice.getWallet().findCategoryByName("Еда").orElseThrow().getId();
+            assertEquals(new BigDecimal("4000"), alice.getWallet().findBudgetByCategoryId(food).orElseThrow().getLimit());
+
+            application.run("2", "alice", PASSWORD, "1", "1", "0.00000000000000000001", "10");
+            assertEquals(10, generationCount());
+        }
+        try (Runtime restarted = new Runtime(directory)) {
+            assertEquals(new BigDecimal("0.00000000000000000001"),
+                    restarted.user("alice").getWallet().getTransactions().getLast().getAmount());
+            assertEquals(new BigDecimal("299.87500000000000000001"), restarted.summary("alice").balance());
+        }
+    }
+
     private static void assertSameState(User previous, User restored) {
         assertSameIdentity(previous, restored);
         assertEquals(previous.getWallet().getTransactionTotals(), restored.getWallet().getTransactionTotals());
@@ -262,9 +298,9 @@ class PersistenceIntegrationTest {
         private final InMemoryUserRepository repository = new InMemoryUserRepository();
         private final AuthService auth = new AuthService(repository, new Pbkdf2PasswordHasher());
         private final UserSession session = new UserSession();
-        private final FinanceService finance = new FinanceService(session);
-        private final CategoryService categories = new CategoryService(session);
-        private final BudgetService budgets = new BudgetService(session);
+        private final FinanceService finance = new FinanceService(session, JsonWalletStorage::validateStorable);
+        private final CategoryService categories = new CategoryService(session, JsonWalletStorage::validateStorable);
+        private final BudgetService budgets = new BudgetService(session, JsonWalletStorage::validateStorable);
         private final StatisticsService statistics = new StatisticsService(session);
         private final NotificationService notifications = new NotificationService(budgets, finance);
 

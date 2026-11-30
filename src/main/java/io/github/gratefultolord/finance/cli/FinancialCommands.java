@@ -23,6 +23,7 @@ import io.github.gratefultolord.finance.application.service.CategoryService;
 import io.github.gratefultolord.finance.application.service.FinanceService;
 import io.github.gratefultolord.finance.application.service.NotificationService;
 import io.github.gratefultolord.finance.application.service.StatisticsService;
+import io.github.gratefultolord.finance.core.exception.StorageException;
 import io.github.gratefultolord.finance.core.model.BudgetStatus;
 import io.github.gratefultolord.finance.core.model.Transaction;
 import io.github.gratefultolord.finance.core.model.TransactionType;
@@ -186,6 +187,9 @@ public final class FinancialCommands {
             } else {
                 financeService.addExpense(amount, category);
             }
+        } catch (StorageException error) {
+            io.println("Изменение превышает ограничения формата хранения.");
+            return;
         } catch (IllegalArgumentException error) {
             if (!"amount must be positive".equals(error.getMessage())) {
                 throw error;
@@ -230,6 +234,9 @@ public final class FinancialCommands {
         CategoryDto category;
         try {
             category = categoryService.createCategory(name, type);
+        } catch (StorageException error) {
+            io.println("Изменение превышает ограничения формата хранения.");
+            return Optional.empty();
         } catch (IllegalArgumentException error) {
             printCategoryError(error);
             return Optional.empty();
@@ -249,6 +256,9 @@ public final class FinancialCommands {
         CategoryDto renamed;
         try {
             renamed = categoryService.renameCategory(oldName, newName);
+        } catch (StorageException error) {
+            io.println("Изменение превышает ограничения формата хранения.");
+            return;
         } catch (IllegalArgumentException error) {
             printCategoryError(error);
             return;
@@ -302,6 +312,9 @@ public final class FinancialCommands {
         BigDecimal limit = input.readPositiveAmount("Лимит бюджета: ");
         try {
             budgetService.setBudget(name, limit);
+        } catch (StorageException error) {
+            io.println("Изменение превышает ограничения формата хранения.");
+            return;
         } catch (IllegalArgumentException error) {
             if (!"limit must be positive".equals(error.getMessage())) {
                 throw error;
@@ -371,6 +384,7 @@ public final class FinancialCommands {
     private void printWarnings(Set<String> missingNames) {
         if (!missingNames.isEmpty()) {
             String names = missingNames.stream().sorted(String.CASE_INSENSITIVE_ORDER.thenComparing(Comparator.naturalOrder()))
+                    .map(name -> name.contains(",") ? "«" + name + "»" : name)
                     .collect(Collectors.joining(", "));
             io.println("Предупреждение: категории не найдены: " + names + ".");
         }

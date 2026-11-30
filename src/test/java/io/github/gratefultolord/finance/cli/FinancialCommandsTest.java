@@ -338,6 +338,14 @@ class FinancialCommandsTest {
     }
 
     @Test
+    void shouldDisambiguateUnknownCategoryNamesWithEmbeddedCommas() {
+        String output = run(FinancialCommands::showStatistics, "3", "", "", "0", "2",
+                "Дом, ремонт", "Связь", "", "0");
+
+        assertContains(output, WARNINGS + "«Дом, ремонт», Связь.");
+    }
+
+    @Test
     void shouldShowNoAlertsForHealthyFinancesAndZeroBalanceAlertForEmptyWallet() {
         assertContains(run(FinancialCommands::showNotifications), "Нулевой баланс: 0.00");
         categories.createCategory(SALARY, INCOME);

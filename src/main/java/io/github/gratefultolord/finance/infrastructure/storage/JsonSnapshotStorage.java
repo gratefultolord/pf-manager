@@ -29,6 +29,11 @@ public final class JsonSnapshotStorage {
     private final Path currentFile;
     private final Path generations;
     private final Consumer<Path> beforeWrite;
+    private final Consumer<String> validatePasswordHash;
+
+    public static JsonSnapshotStorage withPasswordHashValidation(Path directory, Consumer<String> validator) {
+        return new JsonSnapshotStorage(directory, path -> { }, validator);
+    }
 
     public JsonSnapshotStorage(Path directory) {
         this(directory, path -> { });
@@ -36,10 +41,15 @@ public final class JsonSnapshotStorage {
 
     // Package-private checkpoint for testing interrupted writes.
     JsonSnapshotStorage(Path directory, Consumer<Path> beforeWrite) {
+        this(directory, beforeWrite, hash -> { });
+    }
+
+    private JsonSnapshotStorage(Path directory, Consumer<Path> beforeWrite, Consumer<String> validatePasswordHash) {
         this.directory = Objects.requireNonNull(directory, "directory must not be null");
         this.currentFile = directory.resolve("CURRENT");
         this.generations = directory.resolve("generations");
         this.beforeWrite = Objects.requireNonNull(beforeWrite, "beforeWrite must not be null");
+        this.validatePasswordHash = Objects.requireNonNull(validatePasswordHash, "validatePasswordHash must not be null");
     }
 
     public List<User> loadAll() {
@@ -89,12 +99,18 @@ public final class JsonSnapshotStorage {
     private List<User> loadGeneration(UUID generation) {
         Path path = generations.resolve(generation.toString());
         requireDirectory(path, "generation directory is missing or invalid");
-        List<UserAccount> accounts = new JsonUserStorage(path.resolve("users.json")).loadRequired();
+        Path accountsFile = path.resolve("users.json");
+        List<UserAccount> accounts = new JsonUserStorage(accountsFile).loadRequired();
         Path walletsDirectory = path.resolve("wallets");
         requireDirectory(walletsDirectory, "wallets directory is missing or invalid");
         JsonWalletStorage wallets = new JsonWalletStorage(walletsDirectory);
         List<User> users = new ArrayList<>(accounts.size());
         for (UserAccount account : accounts) {
+            try {
+                validatePasswordHash.accept(account.passwordHash());
+            } catch (IllegalArgumentException error) {
+                throw new StorageException("Invalid password encoding in " + accountsFile);
+            }
             Wallet wallet = wallets.load(account.walletId())
                     .orElseThrow(() -> StorageJson.invalid(walletsDirectory.resolve(account.walletId() + ".json"),
                             "required wallet is missing"));

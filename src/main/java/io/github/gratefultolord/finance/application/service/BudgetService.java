@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import io.github.gratefultolord.finance.application.dto.BudgetDto;
 import io.github.gratefultolord.finance.application.dto.BudgetSummary;
+import io.github.gratefultolord.finance.application.port.WalletStorageValidator;
 import io.github.gratefultolord.finance.application.session.UserSession;
 import io.github.gratefultolord.finance.core.model.Budget;
 import io.github.gratefultolord.finance.core.model.Category;
@@ -17,16 +18,28 @@ import io.github.gratefultolord.finance.core.model.Wallet;
 
 public final class BudgetService {
     private final UserSession session;
+    private final WalletMutation mutation;
 
     public BudgetService(UserSession session) {
+        this(session, WalletMutation.IN_MEMORY);
+    }
+
+    public BudgetService(UserSession session, WalletStorageValidator validator) {
+        this(session, new WalletMutation(validator));
+    }
+
+    private BudgetService(UserSession session, WalletMutation mutation) {
         this.session = Objects.requireNonNull(session, "session must not be null");
+        this.mutation = mutation;
     }
 
     public BudgetDto setBudget(String categoryName, BigDecimal limit) {
         Wallet wallet = requireWallet();
         UUID categoryId = requireCategoryId(wallet, categoryName);
-        wallet.setBudget(categoryId, limit);
-        return BudgetDto.fromBudget(wallet.findBudgetByCategoryId(categoryId).orElseThrow());
+        return mutation.apply(wallet, candidate -> {
+            candidate.setBudget(categoryId, limit);
+            return BudgetDto.fromBudget(candidate.findBudgetByCategoryId(categoryId).orElseThrow());
+        });
     }
 
     public Optional<BudgetDto> findBudgetByCategoryName(String categoryName) {

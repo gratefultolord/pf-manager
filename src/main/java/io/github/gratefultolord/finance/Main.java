@@ -4,6 +4,7 @@ import java.io.IOError;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 
+import io.github.gratefultolord.finance.application.port.WalletStorageValidator;
 import io.github.gratefultolord.finance.application.service.AuthService;
 import io.github.gratefultolord.finance.application.service.BudgetService;
 import io.github.gratefultolord.finance.application.service.CategoryService;
@@ -41,7 +42,8 @@ public final class Main {
         }
 
         try (StorageLock lock = StorageLock.acquire(options.directory())) {
-            JsonSnapshotStorage storage = new JsonSnapshotStorage(options.directory());
+            JsonSnapshotStorage storage = JsonSnapshotStorage.withPasswordHashValidation(
+                    options.directory(), Pbkdf2PasswordHasher::validateEncoding);
             if (options.recoverPrevious()) {
                 storage.recoverPrevious();
                 System.out.println("Предыдущий снимок восстановлен. Изменения более нового поколения могут быть потеряны.");
@@ -64,14 +66,15 @@ public final class Main {
         PasswordHasher passwordHasher = new Pbkdf2PasswordHasher();
         UserSession session = new UserSession();
         AuthService authService = new AuthService(repository, passwordHasher);
-        FinanceService financeService = new FinanceService(session);
-        CategoryService categoryService = new CategoryService(session);
-        BudgetService budgetService = new BudgetService(session);
+        WalletStorageValidator walletValidator = JsonWalletStorage::validateStorable;
+        FinanceService financeService = new FinanceService(session, walletValidator);
+        CategoryService categoryService = new CategoryService(session, walletValidator);
+        BudgetService budgetService = new BudgetService(session, walletValidator);
         StatisticsService statisticsService = new StatisticsService(session);
         NotificationService notificationService = new NotificationService(budgetService, financeService);
         DataExchangeService exchange = new DataExchangeService(session, new FileDataExchange(dataDirectory),
                 statisticsService, financeService, budgetService, notificationService);
-        TransferService transfers = new TransferService(session, repository, JsonWalletStorage::validateStorable);
+        TransferService transfers = new TransferService(session, repository, walletValidator);
         ConsoleApplication application = new ConsoleApplication(io, authService, session, financeService,
                 categoryService, budgetService, statisticsService, notificationService,
                 () -> storage.saveAll(repository.findAll()), exchange, transfers);
