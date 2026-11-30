@@ -1,9 +1,7 @@
 package io.github.gratefultolord.finance.cli;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,11 +32,15 @@ import static io.github.gratefultolord.finance.cli.ConsoleFormatter.formatBudget
 import static io.github.gratefultolord.finance.cli.ConsoleFormatter.formatDateTime;
 import static io.github.gratefultolord.finance.cli.ConsoleFormatter.formatTransactionType;
 
+import static io.github.gratefultolord.finance.cli.TransactionFilterReader.categoryLabel;
+import static io.github.gratefultolord.finance.cli.TransactionFilterReader.printCategories;
+
 public final class FinancialCommands {
     private static final String ACTION_PROMPT = "Выберите действие: ";
 
     private final ConsoleIO io;
     private final ConsoleInput input;
+    private final TransactionFilterReader filterReader;
     private final FinanceService financeService;
     private final CategoryService categoryService;
     private final BudgetService budgetService;
@@ -64,6 +66,7 @@ public final class FinancialCommands {
         this.notificationService = Objects.requireNonNull(notificationService, "notificationService must not be null");
         this.persistence = Objects.requireNonNull(persistence, "persistence must not be null");
         this.input = new ConsoleInput(io);
+        this.filterReader = new TransactionFilterReader(io, input);
     }
 
     public void addIncome() {
@@ -102,7 +105,7 @@ public final class FinancialCommands {
                     """);
             switch (input.readInt(ACTION_PROMPT, 0, 3)) {
                 case 0 -> { return; }
-                case 1 -> printCategories(categoryService.getCategories());
+                case 1 -> printCategories(io, categoryService.getCategories());
                 case 2 -> promptForCategory();
                 case 3 -> renameCategory();
             }
@@ -145,7 +148,7 @@ public final class FinancialCommands {
                 return;
             }
             List<CategoryDto> categories = categoryService.getCategories();
-            TransactionFilter filter = readFilter(categories);
+            TransactionFilter filter = filterReader.read(categories);
             switch (action) {
                 case 1 -> showFilteredHistory(filter, categories);
                 case 2 -> showFilteredSummary(filter);
@@ -210,20 +213,6 @@ public final class FinancialCommands {
         io.println("0. Отмена");
         int choice = input.readInt("Выберите категорию: ", 0, categories.size());
         return choice == 0 ? Optional.empty() : Optional.of(categories.get(choice - 1));
-    }
-
-    private void printCategories(List<CategoryDto> categories) {
-        if (categories.isEmpty()) {
-            io.println("Категорий пока нет.");
-            return;
-        }
-        for (CategoryDto category : categories) {
-            io.println(categoryLabel(category));
-        }
-    }
-
-    private String categoryLabel(CategoryDto category) {
-        return category.name() + " | " + formatTransactionType(category.type());
     }
 
     private void promptForCategory() {
@@ -347,40 +336,6 @@ public final class FinancialCommands {
         io.println("%s | Лимит: %s | Потрачено: %s | Остаток: %s | %s".formatted(
                 budget.categoryName(), formatAmount(budget.limit()), formatAmount(budget.spent()),
                 formatAmount(budget.remaining()), formatBudgetStatus(status)));
-    }
-
-    private TransactionFilter readFilter(List<CategoryDto> categories) {
-        LocalDate from;
-        LocalDate to;
-        while (true) {
-            from = input.readOptionalDate("Начальная дата (ГГГГ-ММ-ДД или Enter): ").orElse(null);
-            to = input.readOptionalDate("Конечная дата (ГГГГ-ММ-ДД или Enter): ").orElse(null);
-            if (from == null || to == null || !from.isAfter(to)) {
-                break;
-            }
-            io.println("Начальная дата не может быть позже конечной.");
-        }
-        TransactionType type = input.readOptionalTransactionType(
-                "Тип операции (0 или Enter — все, 1 — доход, 2 — расход): ").orElse(null);
-        printCategories(categories);
-        io.println("1. Ввести названия через запятую");
-        io.println("2. Ввести точные названия по одному на строку");
-        int mode = input.readInt("Режим ввода категорий: ", 1, 2);
-        Set<String> names = mode == 1
-                ? input.readCategoryNames("Названия категорий через запятую (Enter — все): ")
-                : readExactCategoryNames();
-        return new TransactionFilter(from, to, type, names);
-    }
-
-    private Set<String> readExactCategoryNames() {
-        Set<String> names = new HashSet<>();
-        while (true) {
-            String name = io.readLine("Точное название категории (Enter — завершить ввод): ").strip();
-            if (name.isEmpty()) {
-                return names;
-            }
-            names.add(name);
-        }
     }
 
     private void showFilteredHistory(TransactionFilter filter, List<CategoryDto> categories) {

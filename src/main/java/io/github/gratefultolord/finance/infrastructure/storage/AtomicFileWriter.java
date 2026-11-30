@@ -17,12 +17,12 @@ import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.nio.file.StandardOpenOption.WRITE;
 
-final class AtomicFileWriter {
+public final class AtomicFileWriter {
     private AtomicFileWriter() {
     }
 
     // The caller owns the prepared input stream.
-    static void write(Path file, InputStream contents) {
+    public static void write(Path file, InputStream contents) {
         Objects.requireNonNull(file, "file must not be null");
         Objects.requireNonNull(contents, "contents must not be null");
         Path target = file.toAbsolutePath();

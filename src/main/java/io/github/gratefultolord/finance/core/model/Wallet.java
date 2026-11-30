@@ -11,9 +11,9 @@ import java.util.UUID;
 
 public final class Wallet {
     private final UUID id;
-    private final List<Transaction> transactions = new ArrayList<>();
-    private final Map<UUID, Category> categories = new HashMap<>();
-    private final Map<UUID, Budget> budgets = new HashMap<>();
+    private List<Transaction> transactions = new ArrayList<>();
+    private Map<UUID, Category> categories = new HashMap<>();
+    private Map<UUID, Budget> budgets = new HashMap<>();
 
     public Wallet(UUID id) {
         this.id = Objects.requireNonNull(id, "id must not be null");
@@ -41,6 +41,17 @@ public final class Wallet {
         Map<UUID, Budget> copies = new HashMap<>();
         budgets.forEach((key, budget) -> copies.put(key, copyBudget(budget)));
         return Map.copyOf(copies);
+    }
+
+    /** Replaces the contents with copies from a valid wallet while preserving this wallet's identity. */
+    public void replaceContentsFrom(Wallet source) {
+        Objects.requireNonNull(source, "source must not be null");
+        List<Transaction> newTransactions = new ArrayList<>(source.transactions);
+        Map<UUID, Category> newCategories = new HashMap<>(source.getCategories());
+        Map<UUID, Budget> newBudgets = new HashMap<>(source.getBudgets());
+        transactions = newTransactions;
+        categories = newCategories;
+        budgets = newBudgets;
     }
 
     public Category createCategory(String name, TransactionType type) {

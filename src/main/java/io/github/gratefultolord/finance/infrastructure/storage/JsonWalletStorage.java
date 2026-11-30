@@ -47,7 +47,7 @@ public final class JsonWalletStorage implements WalletStorage {
         return directory.resolve(walletId + ".json");
     }
 
-    private static ObjectNode toDocument(Wallet wallet, Path file) {
+    static ObjectNode toDocument(Wallet wallet, Path file) {
         ObjectNode document = StorageJson.newDocument().put("id", wallet.getId().toString());
         ArrayNode categories = document.putArray("categories");
         wallet.getCategories().values().stream().sorted(Comparator.comparing(Category::getId))
@@ -74,7 +74,7 @@ public final class JsonWalletStorage implements WalletStorage {
         return document;
     }
 
-    private static Wallet restoreWallet(JsonNode document, Path file, UUID requestedId) {
+    static Wallet restoreWallet(JsonNode document, Path file, UUID requestedId) {
         StorageJson.requireFields(document, file, "schemaVersion", "id", "categories", "transactions", "budgets");
         UUID id = StorageJson.uuid(document, "id", file);
         if (!id.equals(requestedId)) {

@@ -104,6 +104,10 @@ final class StorageJson {
     }
 
     static void writeDocument(Path file, ObjectNode document) {
+        AtomicFileWriter.write(file, new ByteArrayInputStream(encodeDocument(file, document)));
+    }
+
+    static byte[] encodeDocument(Path file, ObjectNode document) {
         byte[] content;
         try {
             content = MAPPER.writerWithDefaultPrettyPrinter().writeValueAsBytes(document);
@@ -113,7 +117,7 @@ final class StorageJson {
         requireDocumentSize(file, content);
         // Reject values the configured reader could not restore before replacing a file.
         parseDocument(new String(content, UTF_8), file);
-        AtomicFileWriter.write(file, new ByteArrayInputStream(content));
+        return content;
     }
 
     private static void requireDocumentSize(Path file, byte[] bytes) {

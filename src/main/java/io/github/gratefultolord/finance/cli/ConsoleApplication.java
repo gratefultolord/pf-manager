@@ -7,6 +7,7 @@ import io.github.gratefultolord.finance.application.port.StatePersistence;
 import io.github.gratefultolord.finance.application.service.AuthService;
 import io.github.gratefultolord.finance.application.service.BudgetService;
 import io.github.gratefultolord.finance.application.service.CategoryService;
+import io.github.gratefultolord.finance.application.service.DataExchangeService;
 import io.github.gratefultolord.finance.application.service.FinanceService;
 import io.github.gratefultolord.finance.application.service.NotificationService;
 import io.github.gratefultolord.finance.application.service.StatisticsService;
@@ -27,6 +28,7 @@ public final class ConsoleApplication {
     private final FinanceService financeService;
     private final FinancialCommands financialCommands;
     private final StatePersistence persistence;
+    private final DataExchangeCommands exchangeCommands;
 
     public ConsoleApplication(ConsoleIO io, AuthService authService, UserSession session, FinanceService financeService,
                               CategoryService categoryService, BudgetService budgetService,
@@ -38,6 +40,14 @@ public final class ConsoleApplication {
     public ConsoleApplication(ConsoleIO io, AuthService authService, UserSession session, FinanceService financeService,
                               CategoryService categoryService, BudgetService budgetService, StatisticsService statisticsService,
                               NotificationService notificationService, StatePersistence persistence) {
+        this(io, authService, session, financeService, categoryService, budgetService, statisticsService,
+                notificationService, persistence, null);
+    }
+
+    public ConsoleApplication(ConsoleIO io, AuthService authService, UserSession session, FinanceService financeService,
+                              CategoryService categoryService, BudgetService budgetService, StatisticsService statisticsService,
+                              NotificationService notificationService, StatePersistence persistence,
+                              DataExchangeService exchange) {
         this.io = Objects.requireNonNull(io, "io must not be null");
         this.authService = Objects.requireNonNull(authService, "authService must not be null");
         this.session = Objects.requireNonNull(session, "session must not be null");
@@ -46,6 +56,8 @@ public final class ConsoleApplication {
         this.financialCommands = new FinancialCommands(io, financeService, categoryService, budgetService,
                 statisticsService, notificationService, persistence);
         this.input = new ConsoleInput(io);
+        this.exchangeCommands = exchange == null ? null : new DataExchangeCommands(io, input, exchange,
+                categoryService, persistence, financialCommands::showNotifications);
     }
 
     public void run() {
@@ -101,9 +113,10 @@ public final class ConsoleApplication {
                 9. Помощь
                 0. Выйти из аккаунта
                 10. Завершить работу
-
-                """.formatted(username, balance));
-        switch (input.readInt(ACTION_PROMPT, 0, 10)) {
+                %s
+                """.formatted(username, balance,
+                exchangeCommands == null ? "" : "11. Импорт и экспорт данных\n"));
+        switch (input.readInt(ACTION_PROMPT, 0, exchangeCommands == null ? 10 : 11)) {
             case 0 -> {
                 session.clear();
                 io.println("Вы вышли из аккаунта.");
@@ -118,6 +131,7 @@ public final class ConsoleApplication {
             case 8 -> financialCommands.showNotifications();
             case 9 -> showHelp();
             case 10 -> { return false; }
+            case 11 -> exchangeCommands.run();
         }
         return true;
     }
@@ -202,6 +216,13 @@ public final class ConsoleApplication {
                 Для выхода из аккаунта выберите 0 в личном кабинете.
                 Для завершения программы выберите 10 в личном кабинете или 0 в главном меню.
                 """);
+        if (exchangeCommands != null) {
+            io.print("""
+                    Команда 11 экспортирует кошелёк в JSON или CSV и выгружает статистику в TXT.
+                    Импорт заменяет данные текущего кошелька только после подтверждения.
+                    Экспортируемые файлы не зашифрованы.
+                    """);
+        }
         if (persistence == StatePersistence.NONE) {
             io.println("Данные хранятся только в памяти и не сохраняются после завершения процесса.");
         } else {
