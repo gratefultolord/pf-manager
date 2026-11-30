@@ -134,6 +134,19 @@ public final class Wallet {
         return sumExpensesByCategory(categoryId);
     }
 
+    public Map<UUID, BigDecimal> getSpentAmountsByCategory() {
+        Map<UUID, BigDecimal> spentAmounts = new HashMap<>();
+        for (Transaction transaction : transactions) {
+            if (transaction.getType() == TransactionType.EXPENSE) {
+                UUID categoryId = transaction.getCategoryId();
+                // Match the zero seed used by sumExpensesByCategory, including its scale.
+                spentAmounts.putIfAbsent(categoryId, BigDecimal.ZERO);
+                spentAmounts.merge(categoryId, transaction.getAmount(), BigDecimal::add);
+            }
+        }
+        return Map.copyOf(spentAmounts);
+    }
+
     public BigDecimal getRemainingBudget(UUID categoryId) {
         requireExpenseCategory(categoryId);
         Budget budget = budgets.get(categoryId);

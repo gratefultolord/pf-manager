@@ -550,6 +550,122 @@ class BudgetServiceTest {
         assertEquals(List.of(alicesSummary), service.getBudgetSummaries());
     }
 
+    @Test
+    void shouldCalculateMultipleBudgetSummariesTogether() {
+        Wallet wallet = startSessionWithFoodBudget();
+        UUID transportId = wallet.createCategory(TRANSPORT, TransactionType.EXPENSE).getId();
+        service.setBudget(TRANSPORT, new BigDecimal("2000"));
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+        wallet.createTransaction(new BigDecimal("1500"), TransactionType.EXPENSE, transportId);
+        wallet.createTransaction(new BigDecimal("1200"), TransactionType.EXPENSE, FOOD_ID);
+
+        List<BudgetSummary> summaries = service.getBudgetSummaries();
+
+        assertEquals(2, summaries.size());
+        assertSummary(summaries.get(0), FOOD_ID, FOOD, "4000", "2000", "2000");
+        assertSummary(summaries.get(1), transportId, TRANSPORT, "2000", "1500", "500");
+    }
+
+    @Test
+    void shouldShowZeroSpentForUnusedBudgetAlongsideUsedBudget() {
+        Wallet wallet = startSessionWithFoodBudget();
+        UUID transportId = wallet.createCategory(TRANSPORT, TransactionType.EXPENSE).getId();
+        service.setBudget(TRANSPORT, new BigDecimal("2000"));
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+
+        List<BudgetSummary> summaries = service.getBudgetSummaries();
+
+        assertEquals(2, summaries.size());
+        assertSummary(summaries.get(0), FOOD_ID, FOOD, "4000", "800", "3200");
+        assertSummary(summaries.get(1), transportId, TRANSPORT, "2000", "0", "2000");
+    }
+
+    @Test
+    void shouldExcludeExpensesOfCategoriesWithoutBudgetsFromSummaryList() {
+        Wallet wallet = startSessionWithFoodBudget();
+        UUID transportId = wallet.createCategory(TRANSPORT, TransactionType.EXPENSE).getId();
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+        wallet.createTransaction(new BigDecimal("1500"), TransactionType.EXPENSE, transportId);
+
+        List<BudgetSummary> summaries = service.getBudgetSummaries();
+
+        assertEquals(1, summaries.size());
+        assertSummary(summaries.getFirst(), FOOD_ID, FOOD, "4000", "800", "3200");
+    }
+
+    @Test
+    void shouldExcludeIncomeFromBudgetSummaries() {
+        Wallet wallet = startSessionWithFoodBudget();
+        UUID salaryId = wallet.createCategory(SALARY, TransactionType.INCOME).getId();
+        wallet.createTransaction(new BigDecimal("60000"), TransactionType.INCOME, salaryId);
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+
+        List<BudgetSummary> summaries = service.getBudgetSummaries();
+
+        assertEquals(1, summaries.size());
+        assertSummary(summaries.getFirst(), FOOD_ID, FOOD, "4000", "800", "3200");
+    }
+
+    @Test
+    void shouldMatchIndividualSummariesWithListedSummaries() {
+        Wallet wallet = startSessionWithFoodBudget();
+        UUID transportId = wallet.createCategory(TRANSPORT, TransactionType.EXPENSE).getId();
+        service.setBudget(TRANSPORT, new BigDecimal("2000.00"));
+        wallet.createTransaction(new BigDecimal("800.10"), TransactionType.EXPENSE, FOOD_ID);
+        wallet.createTransaction(new BigDecimal("1500.5"), TransactionType.EXPENSE, transportId);
+
+        List<BudgetSummary> summaries = service.getBudgetSummaries();
+
+        assertEquals(2, summaries.size());
+        for (BudgetSummary summary : summaries) {
+            assertEquals(summary, service.findBudgetSummary(summary.categoryName()).orElseThrow());
+        }
+    }
+
+    @Test
+    void shouldMatchWalletSpentAmountsAndRemainingBudgets() {
+        Wallet wallet = startSessionWithFoodBudget();
+        UUID transportId = wallet.createCategory(TRANSPORT, TransactionType.EXPENSE).getId();
+        service.setBudget(TRANSPORT, new BigDecimal("2000.00"));
+        wallet.createTransaction(new BigDecimal("800.10"), TransactionType.EXPENSE, FOOD_ID);
+        wallet.createTransaction(new BigDecimal("2500.5"), TransactionType.EXPENSE, transportId);
+
+        List<BudgetSummary> summaries = service.getBudgetSummaries();
+
+        assertEquals(2, summaries.size());
+        for (BudgetSummary summary : summaries) {
+            assertEquals(wallet.getSpentAmount(summary.categoryId()), summary.spent());
+            assertEquals(wallet.getRemainingBudget(summary.categoryId()), summary.remaining());
+        }
+    }
+
+    @Test
+    void shouldCalculateFractionalOverspendingInSummaryList() {
+        Wallet wallet = startSession();
+        service.setBudget(FOOD, new BigDecimal("0.30"));
+        wallet.createTransaction(new BigDecimal("0.1"), TransactionType.EXPENSE, FOOD_ID);
+        wallet.createTransaction(new BigDecimal("0.2"), TransactionType.EXPENSE, FOOD_ID);
+        wallet.createTransaction(new BigDecimal("0.0001"), TransactionType.EXPENSE, FOOD_ID);
+
+        BudgetSummary summary = service.getBudgetSummaries().getFirst();
+
+        assertSummary(summary, FOOD_ID, FOOD, "0.30", "0.3001", "-0.0001");
+    }
+
+    @Test
+    void shouldPreserveBudgetSummaryScaleForScientificNotation() {
+        Wallet wallet = startSession();
+        BigDecimal limit = new BigDecimal("4E+3");
+        service.setBudget(FOOD, limit);
+        wallet.createTransaction(new BigDecimal("1E+3"), TransactionType.EXPENSE, FOOD_ID);
+
+        BudgetSummary expected = new BudgetSummary(FOOD_ID, FOOD, limit,
+                new BigDecimal("1000"), new BigDecimal("3000"));
+
+        assertEquals(List.of(expected), service.getBudgetSummaries());
+        assertEquals(expected, service.findBudgetSummary(FOOD).orElseThrow());
+    }
+
     private Wallet startSessionWithFoodBudget() {
         Wallet wallet = startSession();
         service.setBudget(FOOD, LIMIT);

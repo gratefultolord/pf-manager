@@ -1032,6 +1032,167 @@ class WalletTest {
         assertEquals(before, wallet.getTransactionTotals());
     }
 
+    @Test
+    void shouldReturnEmptyGroupedExpensesForEmptyWallet() {
+        assertEquals(Map.of(), new Wallet(ID).getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldReturnEmptyGroupedExpensesForIncomeOnly() {
+        Wallet wallet = new Wallet(ID);
+        addTransactions(wallet, "Зарплата", TransactionType.INCOME, "60000", "3000");
+
+        assertEquals(Map.of(), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldReturnExpenseForSingleCategory() {
+        Wallet wallet = walletWithExpenseCategory();
+        wallet.setBudget(CATEGORY_ID, new BigDecimal("4000"));
+        wallet.createTransaction(new BigDecimal("800"), TransactionType.EXPENSE, CATEGORY_ID);
+
+        assertEquals(Map.of(CATEGORY_ID, new BigDecimal("800")), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldCombineMultipleExpensesOfSameCategory() {
+        Wallet wallet = walletWithExpenseCategory();
+        wallet.createTransaction(new BigDecimal("800"), TransactionType.EXPENSE, CATEGORY_ID);
+        wallet.createTransaction(new BigDecimal("1200"), TransactionType.EXPENSE, CATEGORY_ID);
+
+        assertEquals(Map.of(CATEGORY_ID, new BigDecimal("2000")), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldSumExpensesOfDifferentCategoriesIndependently() {
+        Wallet wallet = walletWithExpenseCategory();
+        UUID transportId = wallet.createCategory("Транспорт", TransactionType.EXPENSE).getId();
+        wallet.createTransaction(new BigDecimal("800"), TransactionType.EXPENSE, CATEGORY_ID);
+        wallet.createTransaction(new BigDecimal("1500"), TransactionType.EXPENSE, transportId);
+        wallet.createTransaction(new BigDecimal("1200"), TransactionType.EXPENSE, CATEGORY_ID);
+
+        assertEquals(Map.of(CATEGORY_ID, new BigDecimal("2000"), transportId, new BigDecimal("1500")),
+                wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldExcludeIncomeFromGroupedExpenses() {
+        Wallet wallet = walletWithExpenseCategory();
+        addTransactions(wallet, "Зарплата", TransactionType.INCOME, "60000");
+        wallet.createTransaction(new BigDecimal("800"), TransactionType.EXPENSE, CATEGORY_ID);
+
+        assertEquals(Map.of(CATEGORY_ID, new BigDecimal("800")), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldIncludeGroupedExpensesForCategoryWithoutBudget() {
+        Wallet wallet = walletWithExpenseCategory();
+        UUID transportId = wallet.createCategory("Транспорт", TransactionType.EXPENSE).getId();
+        wallet.setBudget(CATEGORY_ID, new BigDecimal("4000"));
+        wallet.createTransaction(BigDecimal.ONE, TransactionType.EXPENSE, CATEGORY_ID);
+        wallet.createTransaction(BigDecimal.TEN, TransactionType.EXPENSE, transportId);
+
+        assertEquals(Map.of(CATEGORY_ID, BigDecimal.ONE, transportId, BigDecimal.TEN),
+                wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldOmitCategoriesWithoutTransactionsFromGroupedExpenses() {
+        Wallet wallet = walletWithExpenseCategory();
+        wallet.setBudget(CATEGORY_ID, new BigDecimal("4000"));
+        UUID transportId = wallet.createCategory("Транспорт", TransactionType.EXPENSE).getId();
+        wallet.createTransaction(BigDecimal.TEN, TransactionType.EXPENSE, transportId);
+
+        assertEquals(Map.of(transportId, BigDecimal.TEN), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldGroupFractionalExpensesWithoutRounding() {
+        Wallet wallet = walletWithExpenseCategory();
+        wallet.createTransaction(new BigDecimal("0.1"), TransactionType.EXPENSE, CATEGORY_ID);
+        wallet.createTransaction(new BigDecimal("0.2"), TransactionType.EXPENSE, CATEGORY_ID);
+        wallet.createTransaction(new BigDecimal("0.0001"), TransactionType.EXPENSE, CATEGORY_ID);
+
+        assertEquals(Map.of(CATEGORY_ID, new BigDecimal("0.3001")), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldMatchIndividualSpentAmounts() {
+        Wallet wallet = walletWithExpenseCategory();
+        UUID transportId = wallet.createCategory("Транспорт", TransactionType.EXPENSE).getId();
+        wallet.createTransaction(new BigDecimal("2.50"), TransactionType.EXPENSE, CATEGORY_ID);
+        wallet.createTransaction(new BigDecimal("1.5"), TransactionType.EXPENSE, CATEGORY_ID);
+        wallet.createTransaction(new BigDecimal("3.005"), TransactionType.EXPENSE, transportId);
+
+        assertEquals(Map.of(CATEGORY_ID, wallet.getSpentAmount(CATEGORY_ID),
+                transportId, wallet.getSpentAmount(transportId)), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldReflectNewExpenseInGroupedAmounts() {
+        Wallet wallet = walletWithExpenseCategory();
+        assertEquals(Map.of(), wallet.getSpentAmountsByCategory());
+
+        wallet.createTransaction(BigDecimal.TEN, TransactionType.EXPENSE, CATEGORY_ID);
+
+        assertEquals(Map.of(CATEGORY_ID, BigDecimal.TEN), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldKeepPreviouslyReturnedGroupedExpensesUnchanged() {
+        Wallet wallet = walletWithExpenseCategory();
+        wallet.createTransaction(BigDecimal.TEN, TransactionType.EXPENSE, CATEGORY_ID);
+        Map<UUID, BigDecimal> before = wallet.getSpentAmountsByCategory();
+
+        wallet.createTransaction(BigDecimal.ONE, TransactionType.EXPENSE, CATEGORY_ID);
+
+        assertEquals(Map.of(CATEGORY_ID, BigDecimal.TEN), before);
+        assertEquals(Map.of(CATEGORY_ID, new BigDecimal("11")), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldReturnUnmodifiableGroupedExpenses() {
+        Wallet wallet = walletWithExpenseCategory();
+        wallet.createTransaction(BigDecimal.TEN, TransactionType.EXPENSE, CATEGORY_ID);
+        Map<UUID, BigDecimal> expenses = wallet.getSpentAmountsByCategory();
+
+        assertThrows(UnsupportedOperationException.class, () -> expenses.put(CATEGORY_ID, BigDecimal.ONE));
+        assertThrows(UnsupportedOperationException.class, () -> expenses.remove(CATEGORY_ID));
+        assertEquals(Map.of(CATEGORY_ID, BigDecimal.TEN), expenses);
+    }
+
+    @Test
+    void shouldPreserveGroupedExpensesAfterCategoryRename() {
+        Wallet wallet = walletWithExpenseCategory();
+        wallet.createTransaction(BigDecimal.TEN, TransactionType.EXPENSE, CATEGORY_ID);
+
+        wallet.renameCategory(CATEGORY_ID, "Продукты");
+
+        assertEquals(Map.of(CATEGORY_ID, BigDecimal.TEN), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldKeepGroupedExpensesWhenBudgetLimitChanges() {
+        Wallet wallet = walletWithExpenseCategory();
+        wallet.setBudget(CATEGORY_ID, new BigDecimal("4000"));
+        wallet.createTransaction(new BigDecimal("800"), TransactionType.EXPENSE, CATEGORY_ID);
+
+        wallet.setBudget(CATEGORY_ID, new BigDecimal("500"));
+
+        assertEquals(Map.of(CATEGORY_ID, new BigDecimal("800")), wallet.getSpentAmountsByCategory());
+    }
+
+    @Test
+    void shouldMatchIndividualSpentAmountScaleForScientificNotation() {
+        Wallet wallet = walletWithExpenseCategory();
+        wallet.createTransaction(new BigDecimal("1E+3"), TransactionType.EXPENSE, CATEGORY_ID);
+
+        BigDecimal groupedAmount = wallet.getSpentAmountsByCategory().get(CATEGORY_ID);
+
+        assertEquals(new BigDecimal("1000"), groupedAmount);
+        assertEquals(wallet.getSpentAmount(CATEGORY_ID), groupedAmount);
+    }
+
     private static Wallet walletWithExpenseCategory() {
         Wallet wallet = new Wallet(ID);
         wallet.addCategory(new Category(CATEGORY_ID, CATEGORY_NAME, TransactionType.EXPENSE));
