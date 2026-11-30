@@ -1,5 +1,6 @@
 package io.github.gratefultolord.finance.core.model;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -38,8 +39,7 @@ public final class Wallet {
 
     public Map<UUID, Budget> getBudgets() {
         Map<UUID, Budget> copies = new HashMap<>();
-        budgets.forEach((key, budget) -> copies.put(key,
-                new Budget(budget.getCategoryId(), budget.getLimit())));
+        budgets.forEach((key, budget) -> copies.put(key, copyBudget(budget)));
         return Map.copyOf(copies);
     }
 
@@ -69,11 +69,105 @@ public final class Wallet {
     }
 
     public void renameCategory(UUID categoryId, String name) {
-        Category renamed = findCategoryById(categoryId)
-                .orElseThrow(() -> new IllegalArgumentException("category not found: " + categoryId));
+        Category renamed = copyCategory(requireCategory(categoryId));
         renamed.rename(name);
         requireUniqueCategoryName(renamed.getName(), categoryId);
         categories.put(categoryId, renamed);
+    }
+
+    public void addTransaction(Transaction transaction) {
+        Objects.requireNonNull(transaction, "transaction must not be null");
+        UUID transactionId = transaction.getId();
+        boolean duplicateId = transactions.stream()
+                .anyMatch(existing -> existing.getId().equals(transactionId));
+        if (duplicateId) {
+            throw new IllegalArgumentException("transaction id already exists: " + transactionId);
+        }
+
+        Category category = requireCategory(transaction.getCategoryId());
+        if (transaction.getType() != category.getType()) {
+            throw new IllegalArgumentException("transaction type must match category type: " + category.getType());
+        }
+
+        transactions.add(transaction);
+    }
+
+    public Transaction createTransaction(BigDecimal amount, TransactionType type, UUID categoryId) {
+        Transaction transaction = Transaction.create(amount, type, categoryId);
+        addTransaction(transaction);
+        return transaction;
+    }
+
+    public BigDecimal getTotalIncome() {
+        return sumTransactionsByType(TransactionType.INCOME);
+    }
+
+    public BigDecimal getTotalExpenses() {
+        return sumTransactionsByType(TransactionType.EXPENSE);
+    }
+
+    public BigDecimal getBalance() {
+        return getTotalIncome().subtract(getTotalExpenses());
+    }
+
+    public void setBudget(UUID categoryId, BigDecimal limit) {
+        requireExpenseCategory(categoryId);
+        Budget budget = budgets.get(categoryId);
+        if (budget == null) {
+            budgets.put(categoryId, new Budget(categoryId, limit));
+        } else {
+            budget.updateLimit(limit);
+        }
+    }
+
+    public Optional<Budget> findBudgetByCategoryId(UUID categoryId) {
+        requireExpenseCategory(categoryId);
+        return Optional.ofNullable(budgets.get(categoryId)).map(Wallet::copyBudget);
+    }
+
+    public BigDecimal getSpentAmount(UUID categoryId) {
+        requireExpenseCategory(categoryId);
+        return sumExpensesByCategory(categoryId);
+    }
+
+    public BigDecimal getRemainingBudget(UUID categoryId) {
+        requireExpenseCategory(categoryId);
+        Budget budget = budgets.get(categoryId);
+        if (budget == null) {
+            throw new IllegalStateException("budget not set for category: " + categoryId);
+        }
+        return budget.getLimit().subtract(sumExpensesByCategory(categoryId));
+    }
+
+    private Category requireCategory(UUID categoryId) {
+        Objects.requireNonNull(categoryId, "categoryId must not be null");
+        Category category = categories.get(categoryId);
+        if (category == null) {
+            throw new IllegalArgumentException("category not found: " + categoryId);
+        }
+        return category;
+    }
+
+    private Category requireExpenseCategory(UUID categoryId) {
+        Category category = requireCategory(categoryId);
+        if (category.getType() != TransactionType.EXPENSE) {
+            throw new IllegalArgumentException("category must have type EXPENSE: " + categoryId);
+        }
+        return category;
+    }
+
+    private BigDecimal sumExpensesByCategory(UUID categoryId) {
+        return transactions.stream()
+                .filter(transaction -> transaction.getCategoryId().equals(categoryId))
+                .map(Transaction::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private BigDecimal sumTransactionsByType(TransactionType type) {
+        return transactions.stream()
+                .filter(transaction -> transaction.getType() == type)
+                .map(Transaction::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private void requireUniqueCategoryName(String name, UUID categoryId) {
@@ -94,5 +188,9 @@ public final class Wallet {
 
     private static Category copyCategory(Category category) {
         return new Category(category.getId(), category.getName(), category.getType());
+    }
+
+    private static Budget copyBudget(Budget budget) {
+        return new Budget(budget.getCategoryId(), budget.getLimit());
     }
 }
