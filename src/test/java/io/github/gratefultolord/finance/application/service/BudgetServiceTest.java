@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import io.github.gratefultolord.finance.application.dto.BudgetDto;
+import io.github.gratefultolord.finance.application.dto.BudgetSummary;
 import io.github.gratefultolord.finance.application.session.UserSession;
 import io.github.gratefultolord.finance.core.model.Category;
 import io.github.gratefultolord.finance.core.model.Transaction;
@@ -303,6 +304,258 @@ class BudgetServiceTest {
         assertStoredBudget(alicesWallet, LIMIT);
     }
 
+    @Test
+    void shouldFindBudgetSummaryWithoutExpenses() {
+        startSessionWithFoodBudget();
+
+        assertSummary(service.findBudgetSummary(FOOD).orElseThrow(), FOOD_ID, FOOD, "4000", "0", "4000");
+    }
+
+    @Test
+    void shouldFindPartiallyUsedBudgetSummary() {
+        Wallet wallet = startSessionWithFoodBudget();
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+
+        assertSummary(service.findBudgetSummary(FOOD).orElseThrow(), FOOD_ID, FOOD, "4000", "800", "3200");
+    }
+
+    @Test
+    void shouldFindFullyUsedBudgetSummary() {
+        Wallet wallet = startSessionWithFoodBudget();
+        wallet.createTransaction(new BigDecimal("4000.00"), TransactionType.EXPENSE, FOOD_ID);
+
+        assertSummary(service.findBudgetSummary(FOOD).orElseThrow(), FOOD_ID, FOOD, "4000", "4000", "0");
+    }
+
+    @Test
+    void shouldFindOverBudgetSummary() {
+        Wallet wallet = startSessionWithFoodBudget();
+        wallet.createTransaction(new BigDecimal("4500"), TransactionType.EXPENSE, FOOD_ID);
+
+        assertSummary(service.findBudgetSummary(FOOD).orElseThrow(), FOOD_ID, FOOD, "4000", "4500", "-500");
+    }
+
+    @Test
+    void shouldIncludeExpensesMadeBeforeSettingBudget() {
+        Wallet wallet = startSession();
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+        assertTrue(service.findBudgetSummary(FOOD).isEmpty());
+
+        service.setBudget(FOOD, LIMIT);
+
+        assertSummary(service.findBudgetSummary(FOOD).orElseThrow(), FOOD_ID, FOOD, "4000", "800", "3200");
+    }
+
+    @Test
+    void shouldExcludeExpensesOfOtherCategories() {
+        Wallet wallet = startSessionWithFoodBudget();
+        Category transport = wallet.createCategory(TRANSPORT, TransactionType.EXPENSE);
+        service.setBudget(TRANSPORT, UPDATED_LIMIT);
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+        wallet.createTransaction(new BigDecimal("7500"), TransactionType.EXPENSE, transport.getId());
+
+        assertSummary(service.findBudgetSummary(FOOD).orElseThrow(), FOOD_ID, FOOD, "4000", "800", "3200");
+    }
+
+    @Test
+    void shouldCalculateFractionalBudgetAmountsPrecisely() {
+        Wallet wallet = startSession();
+        service.setBudget(FOOD, new BigDecimal("10.0001"));
+        wallet.createTransaction(new BigDecimal("0.1"), TransactionType.EXPENSE, FOOD_ID);
+        wallet.createTransaction(new BigDecimal("0.2"), TransactionType.EXPENSE, FOOD_ID);
+
+        assertSummary(service.findBudgetSummary(FOOD).orElseThrow(), FOOD_ID, FOOD, "10.0001", "0.3", "9.7001");
+    }
+
+    @Test
+    void shouldFindBudgetSummaryIgnoringCaseAndSurroundingWhitespace() {
+        startSessionWithFoodBudget();
+
+        assertSummary(service.findBudgetSummary(" \t еДА  ").orElseThrow(), FOOD_ID, FOOD, "4000", "0", "4000");
+    }
+
+    @Test
+    void shouldReturnEmptySummaryForExpenseCategoryWithoutBudget() {
+        Wallet wallet = startSession();
+        wallet.createCategory(TRANSPORT, TransactionType.EXPENSE);
+        service.setBudget(TRANSPORT, LIMIT);
+
+        assertTrue(service.findBudgetSummary(FOOD).isEmpty());
+    }
+
+    @Test
+    void shouldRejectBudgetSummaryForMissingCategory() {
+        startSessionWithFoodBudget();
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.findBudgetSummary(TRANSPORT));
+
+        assertEquals("Category not found: " + TRANSPORT, exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectBudgetSummaryForIncomeCategory() {
+        Wallet wallet = startSessionWithFoodBudget();
+        wallet.createCategory(SALARY, TransactionType.INCOME);
+
+        assertThrows(IllegalArgumentException.class, () -> service.findBudgetSummary(SALARY));
+    }
+
+    @Test
+    void shouldRejectInvalidCategoryNamesWhenFindingBudgetSummary() {
+        startSession();
+
+        assertThrows(NullPointerException.class, () -> service.findBudgetSummary(null));
+        assertThrows(IllegalArgumentException.class, () -> service.findBudgetSummary(""));
+        assertThrows(IllegalArgumentException.class, () -> service.findBudgetSummary(" \t "));
+    }
+
+    @Test
+    void shouldReflectNewTransactionInBudgetSummary() {
+        Wallet wallet = startSessionWithFoodBudget();
+        assertSummary(service.findBudgetSummary(FOOD).orElseThrow(), FOOD_ID, FOOD, "4000", "0", "4000");
+
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+
+        assertSummary(service.findBudgetSummary(FOOD).orElseThrow(), FOOD_ID, FOOD, "4000", "800", "3200");
+    }
+
+    @Test
+    void shouldReflectUpdatedLimitInBudgetSummary() {
+        Wallet wallet = startSessionWithFoodBudget();
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+
+        service.setBudget(FOOD, UPDATED_LIMIT);
+
+        assertSummary(service.findBudgetSummary(FOOD).orElseThrow(), FOOD_ID, FOOD, "6000", "800", "5200");
+    }
+
+    @Test
+    void shouldUseCurrentCategoryNameInBudgetSummary() {
+        Wallet wallet = startSessionWithFoodBudget();
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+
+        wallet.renameCategory(FOOD_ID, "Продукты");
+
+        assertSummary(service.findBudgetSummary("Продукты").orElseThrow(), FOOD_ID, "Продукты", "4000", "800", "3200");
+        assertThrows(IllegalArgumentException.class, () -> service.findBudgetSummary(FOOD));
+    }
+
+    @Test
+    void shouldReturnEmptyListWhenNoBudgetsAreSet() {
+        startSession();
+
+        assertEquals(List.of(), service.getBudgetSummaries());
+    }
+
+    @Test
+    void shouldListOnlyCategoriesWithBudgets() {
+        Wallet wallet = startSessionWithFoodBudget();
+        Category transport = wallet.createCategory(TRANSPORT, TransactionType.EXPENSE);
+        wallet.createCategory(SALARY, TransactionType.INCOME);
+        Category entertainment = wallet.createCategory("Развлечения", TransactionType.EXPENSE);
+        service.setBudget(TRANSPORT, UPDATED_LIMIT);
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+        wallet.createTransaction(BigDecimal.TEN, TransactionType.EXPENSE, entertainment.getId());
+
+        List<BudgetSummary> summaries = service.getBudgetSummaries();
+
+        assertEquals(2, summaries.size());
+        assertSummary(summaries.get(0), FOOD_ID, FOOD, "4000", "800", "3200");
+        assertSummary(summaries.get(1), transport.getId(), TRANSPORT, "6000", "0", "6000");
+    }
+
+    @Test
+    void shouldSortBudgetSummariesByCategoryNameIgnoringCase() {
+        Wallet wallet = startSession();
+        for (String name : List.of("Zulu", "Bravo", "alpha")) {
+            wallet.createCategory(name, TransactionType.EXPENSE);
+            service.setBudget(name, LIMIT);
+        }
+
+        List<String> names = service.getBudgetSummaries().stream().map(BudgetSummary::categoryName).toList();
+
+        assertEquals(List.of("alpha", "Bravo", "Zulu"), names);
+    }
+
+    @Test
+    void shouldReturnUnmodifiableBudgetSummaryList() {
+        startSessionWithFoodBudget();
+        List<BudgetSummary> summaries = service.getBudgetSummaries();
+        BudgetSummary summary = summaries.getFirst();
+
+        assertThrows(UnsupportedOperationException.class, () -> summaries.add(summary));
+        assertThrows(UnsupportedOperationException.class, () -> summaries.remove(summary));
+
+        assertEquals(List.of(summary), summaries);
+        assertEquals(List.of(summary), service.getBudgetSummaries());
+    }
+
+    @Test
+    void shouldKeepBudgetSummarySnapshotsAfterExpensesLimitChangesAndRename() {
+        Wallet wallet = startSessionWithFoodBudget();
+        wallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+        BudgetSummary original = service.findBudgetSummary(FOOD).orElseThrow();
+        List<BudgetSummary> before = service.getBudgetSummaries();
+
+        wallet.createTransaction(new BigDecimal("200"), TransactionType.EXPENSE, FOOD_ID);
+        List<BudgetSummary> afterExpense = service.getBudgetSummaries();
+        service.setBudget(FOOD, new BigDecimal("5000"));
+        List<BudgetSummary> afterLimitChange = service.getBudgetSummaries();
+        wallet.renameCategory(FOOD_ID, "Продукты");
+        List<BudgetSummary> afterRename = service.getBudgetSummaries();
+
+        assertSummary(original, FOOD_ID, FOOD, "4000", "800", "3200");
+        assertEquals(List.of(original), before);
+        assertSummary(afterExpense.getFirst(), FOOD_ID, FOOD, "4000", "1000", "3000");
+        assertSummary(afterLimitChange.getFirst(), FOOD_ID, FOOD, "5000", "1000", "4000");
+        assertSummary(afterRename.getFirst(), FOOD_ID, "Продукты", "5000", "1000", "4000");
+    }
+
+    @Test
+    void shouldRejectBudgetSummaryQueriesWithoutSessionAndAfterLogout() {
+        assertThrows(IllegalStateException.class, () -> service.findBudgetSummary(null));
+        assertThrows(IllegalStateException.class, service::getBudgetSummaries);
+        startSessionWithFoodBudget();
+        assertEquals(1, service.getBudgetSummaries().size());
+
+        session.clear();
+
+        assertThrows(IllegalStateException.class, () -> service.findBudgetSummary(FOOD));
+        assertThrows(IllegalStateException.class, service::getBudgetSummaries);
+    }
+
+    @Test
+    void shouldIsolateBudgetSummariesWhenSwitchingUsers() {
+        Wallet alicesWallet = startSessionWithFoodBudget();
+        User alice = session.requireCurrentUser();
+        alicesWallet.createTransaction(SPENT, TransactionType.EXPENSE, FOOD_ID);
+        User bob = User.create("bob", PASSWORD_HASH);
+        Category bobsFood = bob.getWallet().createCategory(FOOD, TransactionType.EXPENSE);
+
+        session.clear();
+        session.start(bob);
+        assertTrue(service.findBudgetSummary(FOOD).isEmpty());
+        assertTrue(service.getBudgetSummaries().isEmpty());
+        service.setBudget(FOOD, UPDATED_LIMIT);
+        bob.getWallet().createTransaction(BigDecimal.TEN, TransactionType.EXPENSE, bobsFood.getId());
+        BudgetSummary bobsSummary = service.findBudgetSummary(FOOD).orElseThrow();
+        assertSummary(bobsSummary, bobsFood.getId(), FOOD, "6000", "10", "5990");
+        assertEquals(List.of(bobsSummary), service.getBudgetSummaries());
+
+        session.clear();
+        session.start(alice);
+        BudgetSummary alicesSummary = service.findBudgetSummary(FOOD).orElseThrow();
+        assertSummary(alicesSummary, FOOD_ID, FOOD, "4000", "800", "3200");
+        assertEquals(List.of(alicesSummary), service.getBudgetSummaries());
+    }
+
+    private Wallet startSessionWithFoodBudget() {
+        Wallet wallet = startSession();
+        service.setBudget(FOOD, LIMIT);
+        return wallet;
+    }
+
     private Wallet startSession() {
         User user = User.create("alice", PASSWORD_HASH);
         Wallet wallet = user.getWallet();
@@ -315,5 +568,19 @@ class BudgetServiceTest {
         assertEquals(Set.of(FOOD_ID), wallet.getBudgets().keySet());
         assertEquals(new BudgetDto(FOOD_ID, expectedLimit),
                 BudgetDto.fromBudget(wallet.findBudgetByCategoryId(FOOD_ID).orElseThrow()));
+    }
+
+    private static void assertSummary(BudgetSummary summary, UUID id, String name, String limit, String spent,
+                                      String remaining) {
+        assertEquals(id, summary.categoryId());
+        assertEquals(name, summary.categoryName());
+        assertAmount(limit, summary.limit());
+        assertAmount(spent, summary.spent());
+        assertAmount(remaining, summary.remaining());
+    }
+
+    private static void assertAmount(String expected, BigDecimal actual) {
+        assertEquals(0, new BigDecimal(expected).compareTo(actual),
+                () -> "Expected amount " + expected + " but was " + actual);
     }
 }

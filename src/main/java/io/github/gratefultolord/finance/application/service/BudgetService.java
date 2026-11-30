@@ -1,12 +1,16 @@
 package io.github.gratefultolord.finance.application.service;
 
 import java.math.BigDecimal;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
 import io.github.gratefultolord.finance.application.dto.BudgetDto;
+import io.github.gratefultolord.finance.application.dto.BudgetSummary;
 import io.github.gratefultolord.finance.application.session.UserSession;
+import io.github.gratefultolord.finance.core.model.Budget;
 import io.github.gratefultolord.finance.core.model.Category;
 import io.github.gratefultolord.finance.core.model.Wallet;
 
@@ -28,6 +32,29 @@ public final class BudgetService {
         Wallet wallet = requireWallet();
         UUID categoryId = requireCategoryId(wallet, categoryName);
         return wallet.findBudgetByCategoryId(categoryId).map(BudgetDto::fromBudget);
+    }
+
+    public Optional<BudgetSummary> findBudgetSummary(String categoryName) {
+        Wallet wallet = requireWallet();
+        UUID categoryId = requireCategoryId(wallet, categoryName);
+        return wallet.findBudgetByCategoryId(categoryId).map(budget -> buildSummary(wallet, budget));
+    }
+
+    public List<BudgetSummary> getBudgetSummaries() {
+        Wallet wallet = requireWallet();
+        return wallet.getBudgets().values().stream()
+                .map(budget -> buildSummary(wallet, budget))
+                .sorted(Comparator.comparing(BudgetSummary::categoryName, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+    }
+
+    private BudgetSummary buildSummary(Wallet wallet, Budget budget) {
+        UUID categoryId = budget.getCategoryId();
+        Category category = wallet.findCategoryById(categoryId)
+                .orElseThrow(() -> new IllegalStateException("Budget category not found: " + categoryId));
+        BigDecimal spent = wallet.getSpentAmount(categoryId);
+        BigDecimal remaining = wallet.getRemainingBudget(categoryId);
+        return new BudgetSummary(categoryId, category.getName(), budget.getLimit(), spent, remaining);
     }
 
     private Wallet requireWallet() {
