@@ -23,6 +23,7 @@ import io.github.gratefultolord.finance.application.service.FinanceService;
 import io.github.gratefultolord.finance.application.service.NotificationService;
 import io.github.gratefultolord.finance.application.service.StatisticsService;
 import io.github.gratefultolord.finance.application.session.UserSession;
+import io.github.gratefultolord.finance.core.exception.StorageException;
 import io.github.gratefultolord.finance.core.model.Transaction;
 import io.github.gratefultolord.finance.core.model.User;
 import io.github.gratefultolord.finance.core.repository.UserRepository;
@@ -109,6 +110,25 @@ class ConsoleApplicationTest {
         assertFalse(output.contains(ACCOUNT_MENU));
         assertFalse(output.contains(PASSWORD));
         assertFalse(output.contains(user.getPasswordHash()));
+        assertFalse(session.isAuthenticated());
+    }
+
+    @Test
+    void shouldStopBeforeAcknowledgingRegistrationWhenPersistenceFails() {
+        StringWriter output = new StringWriter();
+        ConsoleIO io = new ConsoleIO(new StringReader(String.join("\n", "1", "Alice", PASSWORD, PASSWORD,
+                "2", "Alice", PASSWORD)), output);
+        StorageException failure = new StorageException("test-only persistence error");
+        ConsoleApplication application = new ConsoleApplication(io, authService, session, financeService,
+                categoryService, budgetService, statisticsService, notificationService, () -> {
+                    assertTrue(repository.existsByUsername("alice"));
+                    throw failure;
+                });
+
+        assertSame(failure, assertThrows(StorageException.class, application::run));
+        assertEquals(1, count(output.toString(), GUEST_MENU));
+        assertFalse(output.toString().contains("Регистрация завершена."));
+        assertFalse(output.toString().contains("Вы вошли в аккаунт."));
         assertFalse(session.isAuthenticated());
     }
 

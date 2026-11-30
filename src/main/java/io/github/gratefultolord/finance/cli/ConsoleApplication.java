@@ -3,6 +3,7 @@ package io.github.gratefultolord.finance.cli;
 import java.util.Arrays;
 import java.util.Objects;
 
+import io.github.gratefultolord.finance.application.port.StatePersistence;
 import io.github.gratefultolord.finance.application.service.AuthService;
 import io.github.gratefultolord.finance.application.service.BudgetService;
 import io.github.gratefultolord.finance.application.service.CategoryService;
@@ -25,16 +26,25 @@ public final class ConsoleApplication {
     private final UserSession session;
     private final FinanceService financeService;
     private final FinancialCommands financialCommands;
+    private final StatePersistence persistence;
 
     public ConsoleApplication(ConsoleIO io, AuthService authService, UserSession session, FinanceService financeService,
                               CategoryService categoryService, BudgetService budgetService,
                               StatisticsService statisticsService, NotificationService notificationService) {
+        this(io, authService, session, financeService, categoryService, budgetService, statisticsService,
+                notificationService, StatePersistence.NONE);
+    }
+
+    public ConsoleApplication(ConsoleIO io, AuthService authService, UserSession session, FinanceService financeService,
+                              CategoryService categoryService, BudgetService budgetService, StatisticsService statisticsService,
+                              NotificationService notificationService, StatePersistence persistence) {
         this.io = Objects.requireNonNull(io, "io must not be null");
         this.authService = Objects.requireNonNull(authService, "authService must not be null");
         this.session = Objects.requireNonNull(session, "session must not be null");
         this.financeService = Objects.requireNonNull(financeService, "financeService must not be null");
+        this.persistence = Objects.requireNonNull(persistence, "persistence must not be null");
         this.financialCommands = new FinancialCommands(io, financeService, categoryService, budgetService,
-                statisticsService, notificationService);
+                statisticsService, notificationService, persistence);
         this.input = new ConsoleInput(io);
     }
 
@@ -128,6 +138,7 @@ public final class ConsoleApplication {
                 io.println(registrationError(error));
                 return;
             }
+            persistence.save();
             io.println("Регистрация завершена. Войдите в аккаунт через главное меню.");
         } finally {
             Arrays.fill(password, '\0');
@@ -190,8 +201,17 @@ public final class ConsoleApplication {
 
                 Для выхода из аккаунта выберите 0 в личном кабинете.
                 Для завершения программы выберите 10 в личном кабинете или 0 в главном меню.
-                Данные хранятся только в памяти и не сохраняются после завершения процесса.
-
                 """);
+        if (persistence == StatePersistence.NONE) {
+            io.println("Данные хранятся только в памяти и не сохраняются после завершения процесса.");
+        } else {
+            io.print("""
+                    Изменения автоматически сохраняются в ./data или в директории,
+                    заданной при запуске через --data-dir <путь>. Файлы не зашифрованы.
+                    Режим --recover-previous проверяет и восстанавливает предыдущий снимок при исправном CURRENT.
+                    Изменения более нового поколения после восстановления могут быть потеряны.
+                    """);
+        }
+        io.println();
     }
 }

@@ -14,7 +14,7 @@ target/
 .DS_Store
 
 # Application data
-data/
+/data/
 
 # Logs
 *.log

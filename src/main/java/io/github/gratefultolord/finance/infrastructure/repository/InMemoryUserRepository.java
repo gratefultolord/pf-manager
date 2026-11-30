@@ -1,7 +1,9 @@
 package io.github.gratefultolord.finance.infrastructure.repository;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -48,5 +50,10 @@ public final class InMemoryUserRepository implements UserRepository {
     public Optional<User> findByUsername(String username) {
         UUID userId = userIdsByUsername.get(User.normalizeUsername(username));
         return Optional.ofNullable(userId).map(usersById::get);
+    }
+
+    @Override
+    public List<User> findAll() {
+        return usersById.values().stream().sorted(Comparator.comparing(User::getUsername)).toList();
     }
 }

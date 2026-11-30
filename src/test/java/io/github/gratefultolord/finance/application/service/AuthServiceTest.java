@@ -257,6 +257,11 @@ class AuthServiceTest {
     void shouldRejectNullPasswordBeforeLookingUpUser() {
         UserRepository unusedRepository = new UserRepository() {
             @Override
+            public List<User> findAll() {
+                throw new AssertionError("repository must not be called");
+            }
+
+            @Override
             public void save(User user) {
                 throw new AssertionError("Unexpected save");
             }

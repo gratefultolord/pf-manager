@@ -1,5 +1,6 @@
 package io.github.gratefultolord.finance.core.repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,6 +37,12 @@ public interface UserRepository {
      * @throws IllegalArgumentException if the username has an invalid format
      */
     Optional<User> findByUsername(String username);
+
+    /**
+     * Returns an unmodifiable snapshot of registered users, sorted by normalized username.
+     * The users and their wallets remain the same instances held by the repository.
+     */
+    List<User> findAll();
 
     /**
      * Checks whether a username is registered, ignoring case.

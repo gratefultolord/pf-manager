@@ -19,6 +19,7 @@ import io.github.gratefultolord.finance.application.dto.FinanceSummary;
 import io.github.gratefultolord.finance.application.dto.FinancialNotification;
 import io.github.gratefultolord.finance.application.dto.StatisticsResult;
 import io.github.gratefultolord.finance.application.dto.TransactionFilter;
+import io.github.gratefultolord.finance.application.port.StatePersistence;
 import io.github.gratefultolord.finance.application.service.BudgetService;
 import io.github.gratefultolord.finance.application.service.CategoryService;
 import io.github.gratefultolord.finance.application.service.FinanceService;
@@ -43,16 +44,25 @@ public final class FinancialCommands {
     private final BudgetService budgetService;
     private final StatisticsService statisticsService;
     private final NotificationService notificationService;
+    private final StatePersistence persistence;
 
     public FinancialCommands(ConsoleIO io, FinanceService financeService, CategoryService categoryService,
                              BudgetService budgetService, StatisticsService statisticsService,
                              NotificationService notificationService) {
+        this(io, financeService, categoryService, budgetService, statisticsService, notificationService,
+                StatePersistence.NONE);
+    }
+
+    public FinancialCommands(ConsoleIO io, FinanceService financeService, CategoryService categoryService,
+                             BudgetService budgetService, StatisticsService statisticsService,
+                             NotificationService notificationService, StatePersistence persistence) {
         this.io = Objects.requireNonNull(io, "io must not be null");
         this.financeService = Objects.requireNonNull(financeService, "financeService must not be null");
         this.categoryService = Objects.requireNonNull(categoryService, "categoryService must not be null");
         this.budgetService = Objects.requireNonNull(budgetService, "budgetService must not be null");
         this.statisticsService = Objects.requireNonNull(statisticsService, "statisticsService must not be null");
         this.notificationService = Objects.requireNonNull(notificationService, "notificationService must not be null");
+        this.persistence = Objects.requireNonNull(persistence, "persistence must not be null");
         this.input = new ConsoleInput(io);
     }
 
@@ -180,6 +190,7 @@ public final class FinancialCommands {
             io.println("Сумма должна быть положительной.");
             return;
         }
+        persistence.save();
         io.println(type == TransactionType.INCOME ? "Доход добавлен." : "Расход добавлен.");
         printNotifications(false);
     }
@@ -234,6 +245,7 @@ public final class FinancialCommands {
             printCategoryError(error);
             return Optional.empty();
         }
+        persistence.save();
         io.println("Категория «" + category.name() + "» создана.");
         return Optional.of(category);
     }
@@ -252,6 +264,7 @@ public final class FinancialCommands {
             printCategoryError(error);
             return;
         }
+        persistence.save();
         io.println("Категория «" + oldName + "» переименована в «" + renamed.name() + "».");
     }
 
@@ -307,6 +320,7 @@ public final class FinancialCommands {
             io.println("Лимит бюджета должен быть положительным.");
             return;
         }
+        persistence.save();
         BudgetSummary summary = budgetService.findBudgetSummary(name)
                 .orElseThrow(() -> new IllegalStateException("Бюджет не найден после сохранения: " + name));
         io.println("Бюджет сохранён.");

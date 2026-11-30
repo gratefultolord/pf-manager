@@ -30,6 +30,24 @@ class InMemoryUserRepositoryTest {
     private final UserRepository repository = new InMemoryUserRepository();
 
     @Test
+    void shouldReturnUnmodifiableSnapshotInUsernameOrderWithOriginalUsers() {
+        assertEquals(List.of(), repository.findAll());
+        User bob = User.create("Bob", "test-hash");
+        User alice = User.create("Alice", "test-hash");
+        repository.save(bob);
+        repository.save(alice);
+        List<User> snapshot = repository.findAll();
+        assertEquals(List.of(alice, bob), snapshot);
+        assertThrows(UnsupportedOperationException.class, () -> snapshot.removeFirst());
+
+        User carol = User.create("Carol", "test-hash");
+        repository.save(carol);
+        assertEquals(List.of(alice, bob), snapshot);
+        assertEquals(List.of(alice, bob, carol), repository.findAll());
+        assertSame(alice.getWallet(), snapshot.getFirst().getWallet());
+    }
+
+    @Test
     void shouldSaveUserAndFindOriginalByIdAndUsername() {
         User alice = new User(ALICE_ID, "alice", PASSWORD_HASH, new Wallet(WALLET_ID));
 
