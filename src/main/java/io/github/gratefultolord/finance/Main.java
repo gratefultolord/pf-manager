@@ -11,6 +11,7 @@ import io.github.gratefultolord.finance.application.service.DataExchangeService;
 import io.github.gratefultolord.finance.application.service.FinanceService;
 import io.github.gratefultolord.finance.application.service.NotificationService;
 import io.github.gratefultolord.finance.application.service.StatisticsService;
+import io.github.gratefultolord.finance.application.service.TransferService;
 import io.github.gratefultolord.finance.application.session.UserSession;
 import io.github.gratefultolord.finance.cli.ConsoleApplication;
 import io.github.gratefultolord.finance.cli.ConsoleIO;
@@ -21,6 +22,7 @@ import io.github.gratefultolord.finance.infrastructure.exchange.FileDataExchange
 import io.github.gratefultolord.finance.infrastructure.repository.InMemoryUserRepository;
 import io.github.gratefultolord.finance.infrastructure.security.Pbkdf2PasswordHasher;
 import io.github.gratefultolord.finance.infrastructure.storage.JsonSnapshotStorage;
+import io.github.gratefultolord.finance.infrastructure.storage.JsonWalletStorage;
 import io.github.gratefultolord.finance.infrastructure.storage.StorageLock;
 
 public final class Main {
@@ -69,9 +71,10 @@ public final class Main {
         NotificationService notificationService = new NotificationService(budgetService, financeService);
         DataExchangeService exchange = new DataExchangeService(session, new FileDataExchange(dataDirectory),
                 statisticsService, financeService, budgetService, notificationService);
+        TransferService transfers = new TransferService(session, repository, JsonWalletStorage::validateStorable);
         ConsoleApplication application = new ConsoleApplication(io, authService, session, financeService,
                 categoryService, budgetService, statisticsService, notificationService,
-                () -> storage.saveAll(repository.findAll()), exchange);
+                () -> storage.saveAll(repository.findAll()), exchange, transfers);
 
         application.run();
     }

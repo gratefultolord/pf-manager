@@ -45,14 +45,36 @@ public final class Wallet {
 
     /** Replaces the contents with copies from a valid wallet while preserving this wallet's identity. */
     public void replaceContentsFrom(Wallet source) {
-        Objects.requireNonNull(source, "source must not be null");
-        List<Transaction> newTransactions = new ArrayList<>(source.transactions);
-        Map<UUID, Category> newCategories = new HashMap<>(source.getCategories());
-        Map<UUID, Budget> newBudgets = new HashMap<>(source.getBudgets());
-        transactions = newTransactions;
-        categories = newCategories;
-        budgets = newBudgets;
+        applyContents(copyContents(source));
     }
+
+    /** Prepares both replacement copies before changing either wallet in the single-threaded application. */
+    public static void replaceBothContents(Wallet first, Wallet firstSource, Wallet second, Wallet secondSource) {
+        if (first.getId().equals(second.getId())
+                || !first.getId().equals(firstSource.getId())
+                || !second.getId().equals(secondSource.getId())) {
+            throw new IllegalArgumentException("distinct wallets must match their prepared copies");
+        }
+
+        Contents firstContents = copyContents(firstSource);
+        Contents secondContents = copyContents(secondSource);
+        first.applyContents(firstContents);
+        second.applyContents(secondContents);
+    }
+
+    private static Contents copyContents(Wallet source) {
+        Objects.requireNonNull(source, "source must not be null");
+        return new Contents(new ArrayList<>(source.transactions), new HashMap<>(source.getCategories()),
+                new HashMap<>(source.getBudgets()));
+    }
+
+    private void applyContents(Contents contents) {
+        transactions = contents.transactions();
+        categories = contents.categories();
+        budgets = contents.budgets();
+    }
+
+    private record Contents(List<Transaction> transactions, Map<UUID, Category> categories, Map<UUID, Budget> budgets) { }
 
     public Category createCategory(String name, TransactionType type) {
         Category category = Category.create(name, type);

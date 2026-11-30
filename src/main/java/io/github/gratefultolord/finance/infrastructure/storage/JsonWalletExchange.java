@@ -42,6 +42,6 @@ public final class JsonWalletExchange {
     }
 
     public static void validateStorable(Path source, Wallet wallet) {
-        StorageJson.encodeDocument(source, JsonWalletStorage.toDocument(wallet, source));
+        JsonWalletStorage.validateStorable(source, wallet);
     }
 }

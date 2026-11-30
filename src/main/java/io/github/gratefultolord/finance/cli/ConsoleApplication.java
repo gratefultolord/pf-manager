@@ -11,6 +11,7 @@ import io.github.gratefultolord.finance.application.service.DataExchangeService;
 import io.github.gratefultolord.finance.application.service.FinanceService;
 import io.github.gratefultolord.finance.application.service.NotificationService;
 import io.github.gratefultolord.finance.application.service.StatisticsService;
+import io.github.gratefultolord.finance.application.service.TransferService;
 import io.github.gratefultolord.finance.application.session.UserSession;
 import io.github.gratefultolord.finance.core.exception.AuthenticationException;
 import io.github.gratefultolord.finance.core.model.User;
@@ -29,6 +30,7 @@ public final class ConsoleApplication {
     private final FinancialCommands financialCommands;
     private final StatePersistence persistence;
     private final DataExchangeCommands exchangeCommands;
+    private final TransferCommands transferCommands;
 
     public ConsoleApplication(ConsoleIO io, AuthService authService, UserSession session, FinanceService financeService,
                               CategoryService categoryService, BudgetService budgetService,
@@ -48,6 +50,14 @@ public final class ConsoleApplication {
                               CategoryService categoryService, BudgetService budgetService, StatisticsService statisticsService,
                               NotificationService notificationService, StatePersistence persistence,
                               DataExchangeService exchange) {
+        this(io, authService, session, financeService, categoryService, budgetService, statisticsService,
+                notificationService, persistence, exchange, null);
+    }
+
+    public ConsoleApplication(ConsoleIO io, AuthService authService, UserSession session, FinanceService financeService,
+                              CategoryService categoryService, BudgetService budgetService, StatisticsService statisticsService,
+                              NotificationService notificationService, StatePersistence persistence,
+                              DataExchangeService exchange, TransferService transfers) {
         this.io = Objects.requireNonNull(io, "io must not be null");
         this.authService = Objects.requireNonNull(authService, "authService must not be null");
         this.session = Objects.requireNonNull(session, "session must not be null");
@@ -58,6 +68,8 @@ public final class ConsoleApplication {
         this.input = new ConsoleInput(io);
         this.exchangeCommands = exchange == null ? null : new DataExchangeCommands(io, input, exchange,
                 categoryService, persistence, financialCommands::showNotifications);
+        this.transferCommands = transfers == null ? null : new TransferCommands(io, input, transfers,
+                persistence, financialCommands::showNotifications);
     }
 
     public void run() {
@@ -113,10 +125,12 @@ public final class ConsoleApplication {
                 9. Помощь
                 0. Выйти из аккаунта
                 10. Завершить работу
-                %s
+                %s%s
                 """.formatted(username, balance,
-                exchangeCommands == null ? "" : "11. Импорт и экспорт данных\n"));
-        switch (input.readInt(ACTION_PROMPT, 0, exchangeCommands == null ? 10 : 11)) {
+                exchangeCommands == null ? "" : "11. Импорт и экспорт данных\n",
+                transferCommands == null ? "" : "12. Перевести средства другому пользователю\n"));
+        int lastCommand = transferCommands != null ? 12 : (exchangeCommands != null ? 11 : 10);
+        switch (input.readInt(ACTION_PROMPT, 0, lastCommand)) {
             case 0 -> {
                 session.clear();
                 io.println("Вы вышли из аккаунта.");
@@ -131,7 +145,14 @@ public final class ConsoleApplication {
             case 8 -> financialCommands.showNotifications();
             case 9 -> showHelp();
             case 10 -> { return false; }
-            case 11 -> exchangeCommands.run();
+            case 11 -> {
+                if (exchangeCommands == null) {
+                    io.println("Команда недоступна.");
+                } else {
+                    exchangeCommands.run();
+                }
+            }
+            case 12 -> transferCommands.run();
         }
         return true;
     }
@@ -221,6 +242,12 @@ public final class ConsoleApplication {
                     Команда 11 экспортирует кошелёк в JSON или CSV и выгружает статистику в TXT.
                     Импорт заменяет данные текущего кошелька только после подтверждения.
                     Экспортируемые файлы не зашифрованы.
+                    """);
+        }
+        if (transferCommands != null) {
+            io.print("""
+                    Команда 12 переводит средства зарегистрированному пользователю по имени.
+                    Проверьте получателя и сумму перед подтверждением. Перевод выполняется без комиссии.
                     """);
         }
         if (persistence == StatePersistence.NONE) {

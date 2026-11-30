@@ -37,6 +37,15 @@ public final class JsonWalletStorage implements WalletStorage {
         StorageJson.writeDocument(file, toDocument(wallet, file));
     }
 
+    /** Checks the actual storage representation without writing any files. */
+    public static void validateStorable(Wallet wallet) {
+        validateStorable(Path.of(wallet.getId() + ".json"), wallet);
+    }
+
+    static void validateStorable(Path diagnosticPath, Wallet wallet) {
+        StorageJson.encodeDocument(diagnosticPath, toDocument(wallet, diagnosticPath));
+    }
+
     @Override
     public Optional<Wallet> load(UUID walletId) {
         Path file = fileFor(Objects.requireNonNull(walletId, "walletId must not be null"));
