@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import io.github.gratefultolord.finance.application.dto.CategoryStatistics;
 import io.github.gratefultolord.finance.application.dto.FinanceSummary;
+import io.github.gratefultolord.finance.application.dto.StatisticsResult;
 import io.github.gratefultolord.finance.application.dto.TransactionFilter;
 import io.github.gratefultolord.finance.application.session.UserSession;
 import io.github.gratefultolord.finance.core.model.Category;
@@ -27,26 +28,53 @@ public final class StatisticsService {
     }
 
     public List<Transaction> getTransactions(TransactionFilter filter) {
-        Wallet wallet = requireWallet();
-        Objects.requireNonNull(filter, "filter must not be null");
-
-        Set<String> categoryNames = filter.categoryNames();
-        Set<UUID> categoryIds = resolveCategoryIds(wallet, categoryNames);
-        boolean restrictCategories = !categoryNames.isEmpty();
-        if (restrictCategories && categoryIds.isEmpty()) {
-            return List.of();
-        }
-
-        return wallet.getTransactions().stream()
-                .filter(transaction -> matchesDateRange(transaction, filter))
-                .filter(transaction -> filter.type() == null || transaction.getType() == filter.type())
-                .filter(transaction -> !restrictCategories || categoryIds.contains(transaction.getCategoryId()))
-                .toList();
+        return getTransactionsWithWarnings(filter).data();
     }
 
     /** Summarizes income, expenses, and their difference for the selected transactions. */
     public FinanceSummary getSummary(TransactionFilter filter) {
-        List<Transaction> transactions = getTransactions(filter);
+        return getSummaryWithWarnings(filter).data();
+    }
+
+    public List<CategoryStatistics> getCategoryStatistics(TransactionFilter filter) {
+        return getCategoryStatisticsWithWarnings(filter).data();
+    }
+
+    public StatisticsResult<List<Transaction>> getTransactionsWithWarnings(TransactionFilter filter) {
+        return selectTransactions(requireWallet(), filter);
+    }
+
+    public StatisticsResult<FinanceSummary> getSummaryWithWarnings(TransactionFilter filter) {
+        StatisticsResult<List<Transaction>> selection = selectTransactions(requireWallet(), filter);
+        return new StatisticsResult<>(summarizeTransactions(selection.data()), selection.missingCategoryNames());
+    }
+
+    public StatisticsResult<List<CategoryStatistics>> getCategoryStatisticsWithWarnings(TransactionFilter filter) {
+        Wallet wallet = requireWallet();
+        StatisticsResult<List<Transaction>> selection = selectTransactions(wallet, filter);
+        return new StatisticsResult<>(aggregateByCategory(wallet, selection.data()), selection.missingCategoryNames());
+    }
+
+    private StatisticsResult<List<Transaction>> selectTransactions(Wallet wallet, TransactionFilter filter) {
+        Objects.requireNonNull(filter, "filter must not be null");
+
+        Set<String> categoryNames = filter.categoryNames();
+        CategoryResolution resolution = resolveCategories(wallet, categoryNames);
+        Set<UUID> categoryIds = resolution.categoryIds();
+        boolean restrictCategories = !categoryNames.isEmpty();
+        if (restrictCategories && categoryIds.isEmpty()) {
+            return new StatisticsResult<>(List.of(), resolution.missingCategoryNames());
+        }
+
+        List<Transaction> transactions = wallet.getTransactions().stream()
+                .filter(transaction -> matchesDateRange(transaction, filter))
+                .filter(transaction -> filter.type() == null || transaction.getType() == filter.type())
+                .filter(transaction -> !restrictCategories || categoryIds.contains(transaction.getCategoryId()))
+                .toList();
+        return new StatisticsResult<>(transactions, resolution.missingCategoryNames());
+    }
+
+    private FinanceSummary summarizeTransactions(List<Transaction> transactions) {
         BigDecimal totalIncome = BigDecimal.ZERO;
         BigDecimal totalExpenses = BigDecimal.ZERO;
 
@@ -60,10 +88,9 @@ public final class StatisticsService {
         return new FinanceSummary(totalIncome, totalExpenses, totalIncome.subtract(totalExpenses));
     }
 
-    public List<CategoryStatistics> getCategoryStatistics(TransactionFilter filter) {
-        Wallet wallet = requireWallet();
+    private List<CategoryStatistics> aggregateByCategory(Wallet wallet, List<Transaction> transactions) {
         Map<UUID, BigDecimal> totalsByCategoryId = new HashMap<>();
-        for (Transaction transaction : getTransactions(filter)) {
+        for (Transaction transaction : transactions) {
             totalsByCategoryId.merge(transaction.getCategoryId(), transaction.getAmount(), BigDecimal::add);
         }
 
@@ -82,12 +109,15 @@ public final class StatisticsService {
         return session.requireCurrentUser().getWallet();
     }
 
-    private Set<UUID> resolveCategoryIds(Wallet wallet, Set<String> categoryNames) {
+    private CategoryResolution resolveCategories(Wallet wallet, Set<String> categoryNames) {
         Set<UUID> categoryIds = new HashSet<>();
+        Set<String> missingCategoryNames = new HashSet<>();
         for (String name : categoryNames) {
-            wallet.findCategoryByName(name).ifPresent(category -> categoryIds.add(category.getId()));
+            wallet.findCategoryByName(name).ifPresentOrElse(
+                    category -> categoryIds.add(category.getId()),
+                    () -> missingCategoryNames.add(name));
         }
-        return categoryIds;
+        return new CategoryResolution(Set.copyOf(categoryIds), Set.copyOf(missingCategoryNames));
     }
 
     private boolean matchesDateRange(Transaction transaction, TransactionFilter filter) {
@@ -95,5 +125,8 @@ public final class StatisticsService {
         LocalDate from = filter.from();
         LocalDate to = filter.to();
         return (from == null || !date.isBefore(from)) && (to == null || !date.isAfter(to));
+    }
+
+    private record CategoryResolution(Set<UUID> categoryIds, Set<String> missingCategoryNames) {
     }
 }

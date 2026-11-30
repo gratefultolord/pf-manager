@@ -16,6 +16,7 @@ import io.github.gratefultolord.finance.application.dto.BudgetSummary;
 import io.github.gratefultolord.finance.application.dto.CategoryDto;
 import io.github.gratefultolord.finance.application.dto.CategoryStatistics;
 import io.github.gratefultolord.finance.application.dto.FinanceSummary;
+import io.github.gratefultolord.finance.application.dto.StatisticsResult;
 import io.github.gratefultolord.finance.application.dto.TransactionFilter;
 import io.github.gratefultolord.finance.application.session.UserSession;
 import io.github.gratefultolord.finance.core.model.Category;
@@ -35,6 +36,7 @@ class StatisticsServiceTest {
     private static final String ENTERTAINMENT = "Развлечения";
     private static final String TRANSPORT = "Транспорт";
     private static final String TRAVEL = "Путешествия";
+    private static final String COMMUNICATIONS = "Связь";
     private static final LocalDate NOVEMBER_START = LocalDate.of(2026, 11, 1);
     private static final LocalDate NOVEMBER_END = LocalDate.of(2026, 11, 30);
 
@@ -184,6 +186,26 @@ class StatisticsServiceTest {
         session.clear();
 
         assertThrows(IllegalStateException.class, () -> statisticsService.getCategoryStatistics(TransactionFilter.all()));
+    }
+
+    @Test
+    void shouldRejectNullFilterInAllWarningQueries() {
+        startSession();
+
+        assertThrows(NullPointerException.class, () -> statisticsService.getTransactionsWithWarnings(null));
+        assertThrows(NullPointerException.class, () -> statisticsService.getSummaryWithWarnings(null));
+        assertThrows(NullPointerException.class, () -> statisticsService.getCategoryStatisticsWithWarnings(null));
+    }
+
+    @Test
+    void shouldRejectWarningQueriesWithoutSessionAndAfterLogout() {
+        assertWarningQueriesRequireSession(null);
+        startSession();
+        assertSummary(statisticsService.getSummaryWithWarnings(TransactionFilter.all()).data(), "0", "0", "0");
+
+        session.clear();
+
+        assertWarningQueriesRequireSession(TransactionFilter.all());
     }
 
     @Nested
@@ -795,6 +817,313 @@ class StatisticsServiceTest {
             assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900")),
                     statisticsService.getCategoryStatistics(filter));
         }
+
+        @Test
+        void shouldReturnAllTransactionsWithoutWarnings() {
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(TransactionFilter.all());
+
+            assertEquals(List.of(octoberExpense, salaryIncome, earlyFoodExpense, transportExpense, bonusIncome,
+                    lateFoodExpense, entertainmentExpense, decemberExpense), result.data());
+            assertWarnings(result);
+        }
+
+        @Test
+        void shouldReturnTransactionsForExistingCategoriesWithoutWarnings() {
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter(SALARY, TRANSPORT));
+
+            assertEquals(List.of(salaryIncome, transportExpense), result.data());
+            assertWarnings(result);
+        }
+
+        @Test
+        void shouldReturnPartialTransactionsAndWarnAboutMissingCategory() {
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter(TRANSPORT, TRAVEL));
+
+            assertEquals(List.of(transportExpense), result.data());
+            assertWarnings(result, TRAVEL);
+        }
+
+        @Test
+        void shouldReturnNoTransactionsAndWarnAboutAllMissingCategories() {
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter(TRAVEL, COMMUNICATIONS));
+
+            assertEquals(List.of(), result.data());
+            assertWarnings(result, TRAVEL, COMMUNICATIONS);
+        }
+
+        @Test
+        void shouldNotWarnAboutExistingCategoryWithoutTransactions() {
+            wallet.createCategory(TRAVEL, TransactionType.EXPENSE);
+
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter(TRAVEL));
+
+            assertEquals(List.of(), result.data());
+            assertWarnings(result);
+        }
+
+        @Test
+        void shouldNotWarnAboutExistingCategoryExcludedByType() {
+            TransactionFilter filter = new TransactionFilter(null, null, TransactionType.EXPENSE, Set.of(SALARY));
+
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(filter);
+
+            assertEquals(List.of(), result.data());
+            assertWarnings(result);
+        }
+
+        @Test
+        void shouldPreserveOriginalCaseOfMissingCategoryName() {
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter("  ПуТешествия  "));
+
+            assertWarnings(result, "ПуТешествия");
+        }
+
+        @Test
+        void shouldResolveExistingCaseVariantsWithoutDuplicatesOrWarnings() {
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter("Еда", "еда", "ЕДА"));
+
+            assertEquals(List.of(octoberExpense, earlyFoodExpense, lateFoodExpense, decemberExpense), result.data());
+            assertWarnings(result);
+        }
+
+        @Test
+        void shouldKeepAllCaseVariantsOfMissingCategoryName() {
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter(TRAVEL, "путешествия"));
+
+            assertEquals(List.of(), result.data());
+            assertWarnings(result, TRAVEL, "путешествия");
+        }
+
+        @Test
+        void shouldWarnAboutOldCategoryNameAfterRename() {
+            wallet.renameCategory(food.getId(), "Продукты");
+
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter(FOOD));
+
+            assertEquals(List.of(), result.data());
+            assertWarnings(result, FOOD);
+        }
+
+        @Test
+        void shouldResolveNewCategoryNameWithoutWarningAfterRename() {
+            wallet.renameCategory(food.getId(), "Продукты");
+
+            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter("Продукты"));
+
+            assertEquals(List.of(octoberExpense, earlyFoodExpense, lateFoodExpense, decemberExpense), result.data());
+            assertWarnings(result);
+        }
+
+        @Test
+        void shouldReturnSummaryWithoutWarnings() {
+            StatisticsResult<FinanceSummary> result = statisticsService.getSummaryWithWarnings(TransactionFilter.all());
+
+            assertSummary(result.data(), "63000", "7400", "55600");
+            assertWarnings(result);
+        }
+
+        @Test
+        void shouldSummarizeExistingCategoriesAndWarnAboutMissingOnes() {
+            StatisticsResult<FinanceSummary> result = statisticsService.getSummaryWithWarnings(categoryFilter(FOOD, TRANSPORT, TRAVEL));
+
+            assertSummary(result.data(), "0", "4400", "-4400");
+            assertWarnings(result, TRAVEL);
+        }
+
+        @Test
+        void shouldReturnZeroSummaryAndWarningsWhenAllCategoriesAreMissing() {
+            StatisticsResult<FinanceSummary> result = statisticsService.getSummaryWithWarnings(categoryFilter(TRAVEL, COMMUNICATIONS));
+
+            assertSummary(result.data(), "0", "0", "0");
+            assertWarnings(result, TRAVEL, COMMUNICATIONS);
+        }
+
+        @Test
+        void shouldApplyAllCriteriaAndReturnWarningsInSummary() {
+            StatisticsResult<FinanceSummary> result = statisticsService.getSummaryWithWarnings(combinedFilterWithMissingCategory());
+
+            assertSummary(result.data(), "0", "3500", "-3500");
+            assertWarnings(result, TRAVEL);
+        }
+
+        @Test
+        void shouldReturnCategoryStatisticsWithoutWarnings() {
+            StatisticsResult<List<CategoryStatistics>> result = statisticsService.getCategoryStatisticsWithWarnings(categoryFilter(SALARY, FOOD));
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900"),
+                    expectedStatistics(salaryIncome, SALARY, "60000")), result.data());
+            assertWarnings(result);
+        }
+
+        @Test
+        void shouldAggregateExistingCategoriesAndWarnAboutMissingOnes() {
+            StatisticsResult<List<CategoryStatistics>> result = statisticsService.getCategoryStatisticsWithWarnings(categoryFilter(TRANSPORT, TRAVEL));
+
+            assertEquals(List.of(expectedStatistics(transportExpense, TRANSPORT, "1500")), result.data());
+            assertWarnings(result, TRAVEL);
+        }
+
+        @Test
+        void shouldReturnNoCategoryStatisticsAndWarnWhenAllCategoriesAreMissing() {
+            StatisticsResult<List<CategoryStatistics>> result = statisticsService.getCategoryStatisticsWithWarnings(categoryFilter(TRAVEL, COMMUNICATIONS));
+
+            assertEquals(List.of(), result.data());
+            assertWarnings(result, TRAVEL, COMMUNICATIONS);
+        }
+
+        @Test
+        void shouldApplyAllCriteriaAndReturnWarningsInCategoryStatistics() {
+            StatisticsResult<List<CategoryStatistics>> result = statisticsService.getCategoryStatisticsWithWarnings(combinedFilterWithMissingCategory());
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), result.data());
+            assertWarnings(result, TRAVEL);
+        }
+
+        @Test
+        void shouldNotWarnAboutNoTransactionsInSelectedPeriod() {
+            LocalDate day = NOVEMBER_START.plusDays(1);
+            TransactionFilter filter = new TransactionFilter(day, day, null, Set.of(FOOD));
+
+            StatisticsResult<List<Transaction>> transactions = statisticsService.getTransactionsWithWarnings(filter);
+            StatisticsResult<FinanceSummary> summary = statisticsService.getSummaryWithWarnings(filter);
+            StatisticsResult<List<CategoryStatistics>> statistics = statisticsService.getCategoryStatisticsWithWarnings(filter);
+
+            assertEquals(List.of(), transactions.data());
+            assertSummary(summary.data(), "0", "0", "0");
+            assertEquals(List.of(), statistics.data());
+            assertWarnings(transactions);
+            assertWarnings(summary);
+            assertWarnings(statistics);
+        }
+
+        @Test
+        void shouldReturnSameWarningsForAllQueryTypes() {
+            TransactionFilter filter = new TransactionFilter(NOVEMBER_START, NOVEMBER_END, TransactionType.EXPENSE,
+                    Set.of(FOOD, SALARY, TRAVEL, COMMUNICATIONS));
+
+            assertWarnings(statisticsService.getTransactionsWithWarnings(filter), TRAVEL, COMMUNICATIONS);
+            assertWarnings(statisticsService.getSummaryWithWarnings(filter), TRAVEL, COMMUNICATIONS);
+            assertWarnings(statisticsService.getCategoryStatisticsWithWarnings(filter), TRAVEL, COMMUNICATIONS);
+        }
+
+        @Test
+        void shouldMatchTransactionDataBetweenOldAndNewApis() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+
+            assertEquals(statisticsService.getTransactions(filter), statisticsService.getTransactionsWithWarnings(filter).data());
+        }
+
+        @Test
+        void shouldMatchSummaryDataBetweenOldAndNewApis() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+
+            assertEquals(statisticsService.getSummary(filter), statisticsService.getSummaryWithWarnings(filter).data());
+        }
+
+        @Test
+        void shouldMatchCategoryStatisticsDataBetweenOldAndNewApis() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+
+            assertEquals(statisticsService.getCategoryStatistics(filter), statisticsService.getCategoryStatisticsWithWarnings(filter).data());
+        }
+
+        @Test
+        void shouldReturnUnmodifiableDataListsInWarningQueries() {
+            TransactionFilter filter = categoryFilter(TRANSPORT, TRAVEL);
+            List<Transaction> transactions = statisticsService.getTransactionsWithWarnings(filter).data();
+            List<CategoryStatistics> statistics = statisticsService.getCategoryStatisticsWithWarnings(filter).data();
+            CategoryStatistics transport = expectedStatistics(transportExpense, TRANSPORT, "1500");
+
+            assertThrows(UnsupportedOperationException.class, () -> transactions.add(octoberExpense));
+            assertThrows(UnsupportedOperationException.class, transactions::removeFirst);
+            assertThrows(UnsupportedOperationException.class, () -> statistics.add(transport));
+            assertThrows(UnsupportedOperationException.class, statistics::removeFirst);
+
+            assertEquals(List.of(transportExpense), transactions);
+            assertEquals(List.of(transport), statistics);
+        }
+
+        @Test
+        void shouldReturnUnmodifiableWarningNamesFromAllQueryTypes() {
+            TransactionFilter filter = categoryFilter(FOOD, TRAVEL);
+            List<StatisticsResult<?>> results = List.of(statisticsService.getTransactionsWithWarnings(filter),
+                    statisticsService.getSummaryWithWarnings(filter), statisticsService.getCategoryStatisticsWithWarnings(filter));
+
+            for (StatisticsResult<?> result : results) {
+                assertThrows(UnsupportedOperationException.class, () -> result.missingCategoryNames().add(COMMUNICATIONS));
+                assertThrows(UnsupportedOperationException.class, () -> result.missingCategoryNames().remove(TRAVEL));
+                assertWarnings(result, TRAVEL);
+            }
+        }
+
+        @Test
+        void shouldKeepPreviousDataAndWarningsAfterCategoryAndTransactionAreAdded() {
+            TransactionFilter filter = categoryFilter(TRANSPORT, TRAVEL);
+            StatisticsResult<List<Transaction>> before = statisticsService.getTransactionsWithWarnings(filter);
+            StatisticsResult<FinanceSummary> summaryBefore = statisticsService.getSummaryWithWarnings(filter);
+            StatisticsResult<List<CategoryStatistics>> statisticsBefore = statisticsService.getCategoryStatisticsWithWarnings(filter);
+
+            Category travel = wallet.createCategory(TRAVEL, TransactionType.EXPENSE);
+            Transaction travelExpense = addTransaction(wallet, travel, "200", NOVEMBER_END.atTime(12, 0));
+
+            StatisticsResult<List<Transaction>> after = statisticsService.getTransactionsWithWarnings(filter);
+            assertEquals(List.of(transportExpense), before.data());
+            assertWarnings(before, TRAVEL);
+            assertSummary(summaryBefore.data(), "0", "1500", "-1500");
+            assertWarnings(summaryBefore, TRAVEL);
+            assertEquals(List.of(expectedStatistics(transportExpense, TRANSPORT, "1500")), statisticsBefore.data());
+            assertWarnings(statisticsBefore, TRAVEL);
+            assertEquals(List.of(transportExpense, travelExpense), after.data());
+            assertWarnings(after);
+        }
+
+        @Test
+        void shouldResolveDataAndWarningsForCurrentUserAfterAccountSwitch() {
+            User alice = session.requireCurrentUser();
+            TransactionFilter filter = categoryFilter(FOOD, TRAVEL, TRANSPORT);
+            StatisticsResult<List<Transaction>> alicesResult = statisticsService.getTransactionsWithWarnings(filter);
+            assertEquals(List.of(octoberExpense, earlyFoodExpense, transportExpense, lateFoodExpense, decemberExpense), alicesResult.data());
+            assertWarnings(alicesResult, TRAVEL);
+
+            session.clear();
+            User bob = User.create("bob", PASSWORD_HASH);
+            session.start(bob);
+            Wallet bobsWallet = bob.getWallet();
+            Category bobsFood = bobsWallet.createCategory(FOOD, TransactionType.EXPENSE);
+            Category bobsTravel = bobsWallet.createCategory(TRAVEL, TransactionType.EXPENSE);
+            Transaction bobsMeal = addTransaction(bobsWallet, bobsFood, "250", NOVEMBER_START.atStartOfDay());
+            Transaction bobsTrip = addTransaction(bobsWallet, bobsTravel, "300", NOVEMBER_END.atStartOfDay());
+            StatisticsResult<List<Transaction>> bobsResult = statisticsService.getTransactionsWithWarnings(filter);
+            assertEquals(List.of(bobsMeal, bobsTrip), bobsResult.data());
+            assertWarnings(bobsResult, TRANSPORT);
+
+            session.clear();
+            session.start(alice);
+
+            assertEquals(alicesResult, statisticsService.getTransactionsWithWarnings(filter));
+            assertWarnings(alicesResult, TRAVEL);
+        }
+    }
+
+    private void assertWarningQueriesRequireSession(TransactionFilter filter) {
+        assertThrows(IllegalStateException.class, () -> statisticsService.getTransactionsWithWarnings(filter));
+        assertThrows(IllegalStateException.class, () -> statisticsService.getSummaryWithWarnings(filter));
+        assertThrows(IllegalStateException.class, () -> statisticsService.getCategoryStatisticsWithWarnings(filter));
+    }
+
+    private static TransactionFilter categoryFilter(String... categoryNames) {
+        return new TransactionFilter(null, null, null, Set.of(categoryNames));
+    }
+
+    private static TransactionFilter combinedFilterWithMissingCategory() {
+        return new TransactionFilter(NOVEMBER_START, NOVEMBER_END, TransactionType.EXPENSE,
+                Set.of(FOOD, TRANSPORT, SALARY, TRAVEL));
+    }
+
+    private static void assertWarnings(StatisticsResult<?> result, String... missingNames) {
+        assertEquals(Set.of(missingNames), result.missingCategoryNames());
+        assertEquals(missingNames.length > 0, result.hasMissingCategories());
     }
 
     private void assertCategoryTotalsMatchSummary(TransactionFilter filter) {
