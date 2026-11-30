@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -54,6 +56,7 @@ public final class StorageLock implements AutoCloseable {
     private static StorageLock open(Path file) {
         FileChannel channel;
         try {
+            requireRegularFileIfPresent(file);
             channel = FileChannel.open(file, CREATE, WRITE, NOFOLLOW_LINKS);
         } catch (IOException | SecurityException error) {
             throw new StorageException("Не удалось открыть файл блокировки " + file, error);
@@ -76,6 +79,16 @@ public final class StorageLock implements AutoCloseable {
             failure.addSuppressed(error);
         }
         throw failure;
+    }
+
+    private static void requireRegularFileIfPresent(Path file) throws IOException {
+        try {
+            if (!Files.readAttributes(file, BasicFileAttributes.class, NOFOLLOW_LINKS).isRegularFile()) {
+                throw new IOException("Lock path is not a regular file");
+            }
+        } catch (NoSuchFileException ignored) {
+            // The first acquisition creates the lock file.
+        }
     }
 
     @Override

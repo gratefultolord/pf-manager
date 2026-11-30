@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.gratefultolord.finance.core.exception.StorageException;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -51,7 +52,8 @@ class StorageLockTest {
     @Test
     void shouldNotKeepFailedAcquisitionRegistered() throws IOException {
         Path lockFile = Files.createDirectory(directory.resolve(".lock"));
-        assertThrows(StorageException.class, () -> StorageLock.acquire(directory));
+        StorageException failure = assertThrows(StorageException.class, () -> StorageLock.acquire(directory));
+        assertEquals("Lock path is not a regular file", failure.getCause().getMessage());
         Files.delete(lockFile);
         try (StorageLock lock = StorageLock.acquire(directory)) {
             assertTrue(Files.isRegularFile(lockFile));

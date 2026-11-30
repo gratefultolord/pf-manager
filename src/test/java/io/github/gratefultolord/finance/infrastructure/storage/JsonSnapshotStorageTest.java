@@ -212,6 +212,26 @@ class JsonSnapshotStorageTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldRejectNonRegularSnapshotFilesWithoutPublishing(boolean accounts) throws IOException {
+        try (StorageLock lock = StorageLock.acquire(directory)) {
+            User alice = user("alice");
+            storage.saveAll(List.of(alice));
+            UUID active = current();
+            byte[] pointer = Files.readAllBytes(currentFile);
+            Path file = accounts ? generation(active).resolve("users.json") : wallet(active, alice);
+            Files.delete(file);
+            Files.createDirectory(file);
+
+            StorageException failure = assertThrows(StorageException.class, storage::loadAll);
+
+            assertEquals("Storage path is not a regular file", failure.getCause().getMessage());
+            assertArrayEquals(pointer, Files.readAllBytes(currentFile));
+            assertTrue(Files.isDirectory(file));
+        }
+    }
+
     @Test
     void shouldRecoverAfterValidatingPreviousEvenIfCurrentIsDamaged() throws IOException {
         try (StorageLock lock = StorageLock.acquire(directory)) {

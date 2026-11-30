@@ -9,6 +9,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -61,10 +62,15 @@ final class StorageJson {
 
     static Optional<JsonNode> readDocument(Path file) {
         String content;
-        try (InputStream input = Files.newInputStream(file)) {
-            byte[] bytes = input.readNBytes(MAX_DOCUMENT_BYTES + 1);
-            requireDocumentSize(file, bytes);
-            content = UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+        try {
+            if (!Files.readAttributes(file, BasicFileAttributes.class).isRegularFile()) {
+                throw new IOException("Storage path is not a regular file");
+            }
+            try (InputStream input = Files.newInputStream(file)) {
+                byte[] bytes = input.readNBytes(MAX_DOCUMENT_BYTES + 1);
+                requireDocumentSize(file, bytes);
+                content = UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+            }
         } catch (NoSuchFileException error) {
             return Optional.empty();
         } catch (CharacterCodingException error) {
