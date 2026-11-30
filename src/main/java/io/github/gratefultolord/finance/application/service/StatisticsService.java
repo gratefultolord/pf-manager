@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import io.github.gratefultolord.finance.application.dto.CategoryStatistics;
 import io.github.gratefultolord.finance.application.dto.FinanceSummary;
@@ -42,21 +43,24 @@ public final class StatisticsService {
     }
 
     public StatisticsResult<List<Transaction>> getTransactionsWithWarnings(TransactionFilter filter) {
-        return selectTransactions(requireWallet(), filter);
+        TransactionSelection selection = selectTransactions(requireWallet(), filter);
+        return new StatisticsResult<>(selection.transactions().toList(), selection.missingCategoryNames());
     }
 
     public StatisticsResult<FinanceSummary> getSummaryWithWarnings(TransactionFilter filter) {
-        StatisticsResult<List<Transaction>> selection = selectTransactions(requireWallet(), filter);
-        return new StatisticsResult<>(summarizeTransactions(selection.data()), selection.missingCategoryNames());
+        TransactionSelection selection = selectTransactions(requireWallet(), filter);
+        FinanceSummary summary = summarizeTransactions(selection.transactions()::iterator);
+        return new StatisticsResult<>(summary, selection.missingCategoryNames());
     }
 
     public StatisticsResult<List<CategoryStatistics>> getCategoryStatisticsWithWarnings(TransactionFilter filter) {
         Wallet wallet = requireWallet();
-        StatisticsResult<List<Transaction>> selection = selectTransactions(wallet, filter);
-        return new StatisticsResult<>(aggregateByCategory(wallet, selection.data()), selection.missingCategoryNames());
+        TransactionSelection selection = selectTransactions(wallet, filter);
+        List<CategoryStatistics> statistics = aggregateByCategory(wallet, selection.transactions()::iterator);
+        return new StatisticsResult<>(statistics, selection.missingCategoryNames());
     }
 
-    private StatisticsResult<List<Transaction>> selectTransactions(Wallet wallet, TransactionFilter filter) {
+    private TransactionSelection selectTransactions(Wallet wallet, TransactionFilter filter) {
         Objects.requireNonNull(filter, "filter must not be null");
 
         Set<String> categoryNames = filter.categoryNames();
@@ -64,22 +68,21 @@ public final class StatisticsService {
         Set<UUID> categoryIds = resolution.categoryIds();
         boolean restrictCategories = !categoryNames.isEmpty();
         if (restrictCategories && categoryIds.isEmpty()) {
-            return new StatisticsResult<>(List.of(), resolution.missingCategoryNames());
+            return new TransactionSelection(Stream.empty(), resolution.missingCategoryNames());
         }
 
-        List<Transaction> transactions = wallet.getTransactions().stream()
+        Stream<Transaction> transactions = wallet.getTransactions().stream()
                 .filter(transaction -> matchesDateRange(transaction, filter))
                 .filter(transaction -> filter.type() == null || transaction.getType() == filter.type())
-                .filter(transaction -> !restrictCategories || categoryIds.contains(transaction.getCategoryId()))
-                .toList();
-        return new StatisticsResult<>(transactions, resolution.missingCategoryNames());
+                .filter(transaction -> !restrictCategories || categoryIds.contains(transaction.getCategoryId()));
+        return new TransactionSelection(transactions, resolution.missingCategoryNames());
     }
 
-    private FinanceSummary summarizeTransactions(List<Transaction> transactions) {
+    private FinanceSummary summarizeTransactions(Iterable<Transaction> transactions) {
         return FinanceSummary.fromTotals(TransactionTotals.fromTransactions(transactions));
     }
 
-    private List<CategoryStatistics> aggregateByCategory(Wallet wallet, List<Transaction> transactions) {
+    private List<CategoryStatistics> aggregateByCategory(Wallet wallet, Iterable<Transaction> transactions) {
         Map<UUID, BigDecimal> totalsByCategoryId = new HashMap<>();
         for (Transaction transaction : transactions) {
             totalsByCategoryId.merge(transaction.getCategoryId(), transaction.getAmount(), BigDecimal::add);
@@ -119,5 +122,8 @@ public final class StatisticsService {
     }
 
     private record CategoryResolution(Set<UUID> categoryIds, Set<String> missingCategoryNames) {
+    }
+
+    private record TransactionSelection(Stream<Transaction> transactions, Set<String> missingCategoryNames) {
     }
 }

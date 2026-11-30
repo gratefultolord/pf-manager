@@ -89,6 +89,39 @@ class StatisticsServiceTest {
     }
 
     @Test
+    void shouldSummarizeEmptyHistoryAndWarnAboutMissingCategories() {
+        startSession();
+        TransactionFilter filter = categoryFilter(TRAVEL);
+
+        StatisticsResult<FinanceSummary> result = statisticsService.getSummaryWithWarnings(filter);
+
+        assertEquals(new FinanceSummary(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO), result.data());
+        assertWarnings(result, TRAVEL);
+    }
+
+    @Test
+    void shouldRetainZeroSeedScaleInFinancialSummary() {
+        Wallet wallet = startSession();
+        Category food = wallet.createCategory(FOOD, TransactionType.EXPENSE);
+        addTransaction(wallet, food, "1E+3", NOVEMBER_START.atStartOfDay());
+
+        FinanceSummary summary = statisticsService.getSummary(TransactionFilter.all());
+
+        assertEquals(new FinanceSummary(BigDecimal.ZERO, new BigDecimal("1000"), new BigDecimal("-1000")), summary);
+    }
+
+    @Test
+    void shouldRetainFirstAmountScaleInCategoryStatistics() {
+        Wallet wallet = startSession();
+        Category food = wallet.createCategory(FOOD, TransactionType.EXPENSE);
+        Transaction expense = addTransaction(wallet, food, "1E+3", NOVEMBER_START.atStartOfDay());
+
+        List<CategoryStatistics> statistics = statisticsService.getCategoryStatistics(TransactionFilter.all());
+
+        assertEquals(List.of(expectedStatistics(expense, FOOD, "1E+3")), statistics);
+    }
+
+    @Test
     void shouldSummarizeFractionalAmountsWithoutRounding() {
         Wallet wallet = startSession();
         Category salary = wallet.createCategory(SALARY, TransactionType.INCOME);
@@ -1076,6 +1109,147 @@ class StatisticsServiceTest {
             assertWarnings(statisticsBefore, TRAVEL);
             assertEquals(List.of(transportExpense, travelExpense), after.data());
             assertWarnings(after);
+        }
+
+        @Test
+        void shouldSummarizeSameFilterOnRepeatedCalls() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+
+            FinanceSummary first = statisticsService.getSummary(filter);
+            FinanceSummary second = statisticsService.getSummary(filter);
+
+            assertSummary(first, "0", "3500", "-3500");
+            assertEquals(first, second);
+        }
+
+        @Test
+        void shouldAggregateCategoriesForSameFilterOnRepeatedCalls() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+
+            List<CategoryStatistics> first = statisticsService.getCategoryStatistics(filter);
+            List<CategoryStatistics> second = statisticsService.getCategoryStatistics(filter);
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), first);
+            assertEquals(first, second);
+        }
+
+        @Test
+        void shouldQueryHistoryThenSummaryThenCategoryStatisticsWithSameFilter() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+
+            List<Transaction> history = statisticsService.getTransactions(filter);
+            FinanceSummary summary = statisticsService.getSummary(filter);
+            List<CategoryStatistics> statistics = statisticsService.getCategoryStatistics(filter);
+
+            assertEquals(List.of(earlyFoodExpense, transportExpense, lateFoodExpense), history);
+            assertSummary(summary, "0", "3500", "-3500");
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statistics);
+        }
+
+        @Test
+        void shouldQueryCategoryStatisticsThenSummaryThenHistoryWithSameFilter() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+
+            List<CategoryStatistics> statistics = statisticsService.getCategoryStatistics(filter);
+            FinanceSummary summary = statisticsService.getSummary(filter);
+            List<Transaction> history = statisticsService.getTransactions(filter);
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statistics);
+            assertSummary(summary, "0", "3500", "-3500");
+            assertEquals(List.of(earlyFoodExpense, transportExpense, lateFoodExpense), history);
+        }
+
+        @Test
+        void shouldMatchTotalsCalculatedFromMaterializedHistory() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+            List<Transaction> history = statisticsService.getTransactions(filter);
+            BigDecimal income = history.stream()
+                    .filter(transaction -> transaction.getType() == TransactionType.INCOME)
+                    .map(Transaction::getAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal expenses = history.stream()
+                    .filter(transaction -> transaction.getType() == TransactionType.EXPENSE)
+                    .map(Transaction::getAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+            FinanceSummary summary = statisticsService.getSummary(filter);
+            List<CategoryStatistics> statistics = statisticsService.getCategoryStatistics(filter);
+
+            assertEquals(List.of(earlyFoodExpense, transportExpense, lateFoodExpense), history);
+            assertEquals(new FinanceSummary(income, expenses, income.subtract(expenses)), summary);
+            assertEquals(income, sumCategoryAmounts(statistics, TransactionType.INCOME));
+            assertEquals(expenses, sumCategoryAmounts(statistics, TransactionType.EXPENSE));
+        }
+
+        @Test
+        void shouldReturnEmptyStatisticsOnRepeatedQueriesForOnlyMissingCategories() {
+            TransactionFilter filter = categoryFilter(TRAVEL, COMMUNICATIONS);
+
+            assertEquals(List.of(), statisticsService.getCategoryStatistics(filter));
+            StatisticsResult<List<CategoryStatistics>> result = statisticsService.getCategoryStatisticsWithWarnings(filter);
+            assertEquals(List.of(), result.data());
+            assertWarnings(result, TRAVEL, COMMUNICATIONS);
+        }
+
+        @Test
+        void shouldKeepWarningsWhenAlternatingCombinedQueries() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+
+            StatisticsResult<FinanceSummary> summary = statisticsService.getSummaryWithWarnings(filter);
+            StatisticsResult<List<Transaction>> history = statisticsService.getTransactionsWithWarnings(filter);
+            StatisticsResult<List<CategoryStatistics>> statistics = statisticsService.getCategoryStatisticsWithWarnings(filter);
+
+            assertWarnings(summary, TRAVEL);
+            assertWarnings(history, TRAVEL);
+            assertWarnings(statistics, TRAVEL);
+            assertSummary(summary.data(), "0", "3500", "-3500");
+            assertEquals(List.of(earlyFoodExpense, transportExpense, lateFoodExpense), history.data());
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statistics.data());
+        }
+
+        @Test
+        void shouldIncludeNewMatchingTransactionWhenReusingFilter() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+            assertSummary(statisticsService.getSummary(filter), "0", "3500", "-3500");
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statisticsService.getCategoryStatistics(filter));
+
+            Category food = wallet.findCategoryById(earlyFoodExpense.getCategoryId()).orElseThrow();
+            Transaction added = addTransaction(wallet, food, "200", NOVEMBER_END.atStartOfDay());
+
+            assertEquals(List.of(earlyFoodExpense, transportExpense, lateFoodExpense, added),
+                    statisticsService.getTransactions(filter));
+            assertSummary(statisticsService.getSummary(filter), "0", "3700", "-3700");
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2200"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldKeepPriorAggregatesAndWarningsAfterNewQueries() {
+            TransactionFilter filter = combinedFilterWithMissingCategory();
+            StatisticsResult<FinanceSummary> summaryBefore = statisticsService.getSummaryWithWarnings(filter);
+            StatisticsResult<List<CategoryStatistics>> statisticsBefore = statisticsService.getCategoryStatisticsWithWarnings(filter);
+
+            Category travel = wallet.createCategory(TRAVEL, TransactionType.EXPENSE);
+            Transaction added = addTransaction(wallet, travel, "200", NOVEMBER_END.atStartOfDay());
+            StatisticsResult<FinanceSummary> summaryAfter = statisticsService.getSummaryWithWarnings(filter);
+            StatisticsResult<List<CategoryStatistics>> statisticsAfter = statisticsService.getCategoryStatisticsWithWarnings(filter);
+
+            assertSummary(summaryAfter.data(), "0", "3700", "-3700");
+            assertWarnings(summaryAfter);
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000"),
+                    expectedStatistics(added, TRAVEL, "200"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statisticsAfter.data());
+            assertWarnings(statisticsAfter);
+            assertSummary(summaryBefore.data(), "0", "3500", "-3500");
+            assertWarnings(summaryBefore, TRAVEL);
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statisticsBefore.data());
+            assertWarnings(statisticsBefore, TRAVEL);
         }
 
         @Test
