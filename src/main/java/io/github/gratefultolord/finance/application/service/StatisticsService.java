@@ -18,6 +18,7 @@ import io.github.gratefultolord.finance.application.dto.TransactionFilter;
 import io.github.gratefultolord.finance.application.session.UserSession;
 import io.github.gratefultolord.finance.core.model.Category;
 import io.github.gratefultolord.finance.core.model.Transaction;
+import io.github.gratefultolord.finance.core.model.TransactionTotals;
 import io.github.gratefultolord.finance.core.model.Wallet;
 
 public final class StatisticsService {
@@ -75,17 +76,7 @@ public final class StatisticsService {
     }
 
     private FinanceSummary summarizeTransactions(List<Transaction> transactions) {
-        BigDecimal totalIncome = BigDecimal.ZERO;
-        BigDecimal totalExpenses = BigDecimal.ZERO;
-
-        for (Transaction transaction : transactions) {
-            switch (transaction.getType()) {
-                case INCOME -> totalIncome = totalIncome.add(transaction.getAmount());
-                case EXPENSE -> totalExpenses = totalExpenses.add(transaction.getAmount());
-            }
-        }
-
-        return new FinanceSummary(totalIncome, totalExpenses, totalIncome.subtract(totalExpenses));
+        return FinanceSummary.fromTotals(TransactionTotals.fromTransactions(transactions));
     }
 
     private List<CategoryStatistics> aggregateByCategory(Wallet wallet, List<Transaction> transactions) {

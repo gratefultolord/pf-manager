@@ -107,7 +107,11 @@ public final class Wallet {
     }
 
     public BigDecimal getBalance() {
-        return getTotalIncome().subtract(getTotalExpenses());
+        return getTransactionTotals().balance();
+    }
+
+    public TransactionTotals getTransactionTotals() {
+        return TransactionTotals.fromTransactions(transactions);
     }
 
     public void setBudget(UUID categoryId, BigDecimal limit) {

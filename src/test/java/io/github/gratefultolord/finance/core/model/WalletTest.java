@@ -956,6 +956,82 @@ class WalletTest {
         assertTrue(secondWallet.findCategoryByName("Продукты").isEmpty());
     }
 
+    @Test
+    void shouldReturnZeroTransactionTotalsForEmptyWallet() {
+        Wallet wallet = new Wallet(ID);
+
+        TransactionTotals totals = wallet.getTransactionTotals();
+
+        assertEquals(new TransactionTotals(BigDecimal.ZERO, BigDecimal.ZERO), totals);
+        assertEquals(BigDecimal.ZERO, totals.balance());
+    }
+
+    @Test
+    void shouldCalculateTransactionTotalsForMixedHistory() {
+        Wallet wallet = new Wallet(ID);
+        addTransactions(wallet, "Зарплата", TransactionType.INCOME, "60000", "3000");
+        addTransactions(wallet, CATEGORY_NAME, TransactionType.EXPENSE, "800");
+        addTransactions(wallet, "Транспорт", TransactionType.EXPENSE, "7500");
+
+        TransactionTotals totals = wallet.getTransactionTotals();
+
+        assertEquals(new TransactionTotals(new BigDecimal("63000"), new BigDecimal("8300")), totals);
+        assertMoneyEquals(new BigDecimal("54700"), totals.balance());
+    }
+
+    @Test
+    void shouldMatchExistingFinancialMethods() {
+        Wallet wallet = new Wallet(ID);
+        addTransactions(wallet, "Зарплата", TransactionType.INCOME, "0.10", "0.2");
+        addTransactions(wallet, CATEGORY_NAME, TransactionType.EXPENSE, "1.0001");
+
+        TransactionTotals totals = wallet.getTransactionTotals();
+
+        assertMoneyEquals(wallet.getTotalIncome(), totals.totalIncome());
+        assertMoneyEquals(wallet.getTotalExpenses(), totals.totalExpenses());
+        assertMoneyEquals(wallet.getBalance(), totals.balance());
+    }
+
+    @Test
+    void shouldReflectNewTransactionInTotals() {
+        Wallet wallet = walletWithExpenseCategory();
+        assertMoneyEquals(BigDecimal.ZERO, wallet.getTransactionTotals().totalExpenses());
+
+        wallet.createTransaction(new BigDecimal("0.0001"), TransactionType.EXPENSE, CATEGORY_ID);
+
+        TransactionTotals totals = wallet.getTransactionTotals();
+        assertMoneyEquals(new BigDecimal("0.0001"), totals.totalExpenses());
+        assertMoneyEquals(new BigDecimal("-0.0001"), totals.balance());
+    }
+
+    @Test
+    void shouldKeepPreviouslyReturnedTotalsUnchanged() {
+        Wallet wallet = walletWithExpenseCategory();
+        wallet.createTransaction(BigDecimal.ONE, TransactionType.EXPENSE, CATEGORY_ID);
+        TransactionTotals before = wallet.getTransactionTotals();
+
+        wallet.createTransaction(BigDecimal.TEN, TransactionType.EXPENSE, CATEGORY_ID);
+
+        assertEquals(new TransactionTotals(BigDecimal.ZERO, BigDecimal.ONE), before);
+        assertEquals(new TransactionTotals(BigDecimal.ZERO, new BigDecimal("11")), wallet.getTransactionTotals());
+    }
+
+    @Test
+    void shouldKeepTotalsWhenOnlyCategoriesAndBudgetLimitsChange() {
+        Wallet wallet = walletWithExpenseCategory();
+        addTransactions(wallet, "Зарплата", TransactionType.INCOME, "5000");
+        wallet.createTransaction(new BigDecimal("800"), TransactionType.EXPENSE, CATEGORY_ID);
+        TransactionTotals before = wallet.getTransactionTotals();
+
+        wallet.createCategory("Транспорт", TransactionType.EXPENSE);
+        wallet.renameCategory(CATEGORY_ID, "Продукты");
+        wallet.setBudget(CATEGORY_ID, new BigDecimal("4000"));
+        wallet.setBudget(CATEGORY_ID, new BigDecimal("500"));
+
+        assertEquals(new TransactionTotals(new BigDecimal("5000"), new BigDecimal("800")), before);
+        assertEquals(before, wallet.getTransactionTotals());
+    }
+
     private static Wallet walletWithExpenseCategory() {
         Wallet wallet = new Wallet(ID);
         wallet.addCategory(new Category(CATEGORY_ID, CATEGORY_NAME, TransactionType.EXPENSE));

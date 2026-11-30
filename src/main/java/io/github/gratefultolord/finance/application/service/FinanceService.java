@@ -27,8 +27,7 @@ public final class FinanceService {
     }
 
     public FinanceSummary getSummary() {
-        Wallet wallet = requireWallet();
-        return new FinanceSummary(wallet.getTotalIncome(), wallet.getTotalExpenses(), wallet.getBalance());
+        return FinanceSummary.fromTotals(requireWallet().getTransactionTotals());
     }
 
     public List<Transaction> getTransactions() {

@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.gratefultolord.finance.core.model.TransactionTotals;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -77,5 +79,36 @@ class FinanceSummaryTest {
         FinanceSummary summary = new FinanceSummary(income, expenses, balance);
 
         assertEquals(0, balance.compareTo(summary.balance()));
+    }
+
+    @Test
+    void shouldCreateSummaryFromTransactionTotals() {
+        TransactionTotals totals = new TransactionTotals(new BigDecimal("5000.00"), new BigDecimal("800.0"));
+
+        FinanceSummary summary = FinanceSummary.fromTotals(totals);
+
+        assertEquals(new FinanceSummary(new BigDecimal("5000.00"), new BigDecimal("800.0"),
+                new BigDecimal("4200.00")), summary);
+    }
+
+    @Test
+    void shouldCreateSummaryFromZeroTotals() {
+        TransactionTotals totals = new TransactionTotals(BigDecimal.ZERO, BigDecimal.ZERO);
+
+        assertEquals(new FinanceSummary(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO),
+                FinanceSummary.fromTotals(totals));
+    }
+
+    @Test
+    void shouldCreateSummaryWithNegativeBalanceFromTotals() {
+        TransactionTotals totals = new TransactionTotals(BigDecimal.ONE, BigDecimal.TEN);
+
+        assertEquals(new FinanceSummary(BigDecimal.ONE, BigDecimal.TEN, new BigDecimal("-9")),
+                FinanceSummary.fromTotals(totals));
+    }
+
+    @Test
+    void shouldRejectNullTransactionTotals() {
+        assertThrows(NullPointerException.class, () -> FinanceSummary.fromTotals(null));
     }
 }
