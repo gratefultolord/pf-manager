@@ -878,7 +878,8 @@ class StatisticsServiceTest {
 
         @Test
         void shouldReturnNoTransactionsAndWarnAboutAllMissingCategories() {
-            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter(TRAVEL, COMMUNICATIONS));
+            StatisticsResult<List<Transaction>> result =
+                    statisticsService.getTransactionsWithWarnings(categoryFilter(TRAVEL, COMMUNICATIONS));
 
             assertEquals(List.of(), result.data());
             assertWarnings(result, TRAVEL, COMMUNICATIONS);
@@ -921,7 +922,8 @@ class StatisticsServiceTest {
 
         @Test
         void shouldKeepAllCaseVariantsOfMissingCategoryName() {
-            StatisticsResult<List<Transaction>> result = statisticsService.getTransactionsWithWarnings(categoryFilter(TRAVEL, "путешествия"));
+            StatisticsResult<List<Transaction>> result =
+                    statisticsService.getTransactionsWithWarnings(categoryFilter(TRAVEL, "путешествия"));
 
             assertEquals(List.of(), result.data());
             assertWarnings(result, TRAVEL, "путешествия");
@@ -981,7 +983,8 @@ class StatisticsServiceTest {
 
         @Test
         void shouldReturnCategoryStatisticsWithoutWarnings() {
-            StatisticsResult<List<CategoryStatistics>> result = statisticsService.getCategoryStatisticsWithWarnings(categoryFilter(SALARY, FOOD));
+            StatisticsResult<List<CategoryStatistics>> result =
+                    statisticsService.getCategoryStatisticsWithWarnings(categoryFilter(SALARY, FOOD));
 
             assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900"),
                     expectedStatistics(salaryIncome, SALARY, "60000")), result.data());
@@ -990,7 +993,8 @@ class StatisticsServiceTest {
 
         @Test
         void shouldAggregateExistingCategoriesAndWarnAboutMissingOnes() {
-            StatisticsResult<List<CategoryStatistics>> result = statisticsService.getCategoryStatisticsWithWarnings(categoryFilter(TRANSPORT, TRAVEL));
+            StatisticsResult<List<CategoryStatistics>> result =
+                    statisticsService.getCategoryStatisticsWithWarnings(categoryFilter(TRANSPORT, TRAVEL));
 
             assertEquals(List.of(expectedStatistics(transportExpense, TRANSPORT, "1500")), result.data());
             assertWarnings(result, TRAVEL);
@@ -998,7 +1002,8 @@ class StatisticsServiceTest {
 
         @Test
         void shouldReturnNoCategoryStatisticsAndWarnWhenAllCategoriesAreMissing() {
-            StatisticsResult<List<CategoryStatistics>> result = statisticsService.getCategoryStatisticsWithWarnings(categoryFilter(TRAVEL, COMMUNICATIONS));
+            StatisticsResult<List<CategoryStatistics>> result =
+                    statisticsService.getCategoryStatisticsWithWarnings(categoryFilter(TRAVEL, COMMUNICATIONS));
 
             assertEquals(List.of(), result.data());
             assertWarnings(result, TRAVEL, COMMUNICATIONS);
@@ -1006,7 +1011,8 @@ class StatisticsServiceTest {
 
         @Test
         void shouldApplyAllCriteriaAndReturnWarningsInCategoryStatistics() {
-            StatisticsResult<List<CategoryStatistics>> result = statisticsService.getCategoryStatisticsWithWarnings(combinedFilterWithMissingCategory());
+            StatisticsResult<List<CategoryStatistics>> result =
+                    statisticsService.getCategoryStatisticsWithWarnings(combinedFilterWithMissingCategory());
 
             assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000"),
                     expectedStatistics(transportExpense, TRANSPORT, "1500")), result.data());
@@ -1058,7 +1064,8 @@ class StatisticsServiceTest {
         void shouldMatchCategoryStatisticsDataBetweenOldAndNewApis() {
             TransactionFilter filter = combinedFilterWithMissingCategory();
 
-            assertEquals(statisticsService.getCategoryStatistics(filter), statisticsService.getCategoryStatisticsWithWarnings(filter).data());
+            assertEquals(statisticsService.getCategoryStatistics(filter),
+                    statisticsService.getCategoryStatisticsWithWarnings(filter).data());
         }
 
         @Test
@@ -1257,7 +1264,8 @@ class StatisticsServiceTest {
             User alice = session.requireCurrentUser();
             TransactionFilter filter = categoryFilter(FOOD, TRAVEL, TRANSPORT);
             StatisticsResult<List<Transaction>> alicesResult = statisticsService.getTransactionsWithWarnings(filter);
-            assertEquals(List.of(octoberExpense, earlyFoodExpense, transportExpense, lateFoodExpense, decemberExpense), alicesResult.data());
+            assertEquals(List.of(octoberExpense, earlyFoodExpense, transportExpense, lateFoodExpense, decemberExpense),
+                    alicesResult.data());
             assertWarnings(alicesResult, TRAVEL);
 
             session.clear();

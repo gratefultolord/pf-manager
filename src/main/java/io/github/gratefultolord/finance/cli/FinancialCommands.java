@@ -105,7 +105,9 @@ public final class FinancialCommands {
 
                     """);
             switch (input.readInt(ACTION_PROMPT, 0, 3)) {
-                case 0 -> { return; }
+                case 0 -> {
+                    return;
+                }
                 case 1 -> printCategories(io, categoryService.getCategories());
                 case 2 -> promptForCategory();
                 case 3 -> renameCategory();
@@ -125,7 +127,9 @@ public final class FinancialCommands {
 
                     """);
             switch (input.readInt(ACTION_PROMPT, 0, 3)) {
-                case 0 -> { return; }
+                case 0 -> {
+                    return;
+                }
                 case 1 -> setBudget();
                 case 2 -> showAllBudgets();
                 case 3 -> chooseExpenseCategory().ifPresent(this::showBudget);

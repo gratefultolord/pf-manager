@@ -97,7 +97,9 @@ public final class ConsoleApplication {
 
                 """);
         switch (input.readInt(ACTION_PROMPT, 0, 3)) {
-            case 0 -> { return false; }
+            case 0 -> {
+                return false;
+            }
             case 1 -> register();
             case 2 -> login();
             case 3 -> showHelp();
@@ -144,7 +146,9 @@ public final class ConsoleApplication {
             case 7 -> financialCommands.showStatistics();
             case 8 -> financialCommands.showNotifications();
             case 9 -> showHelp();
-            case 10 -> { return false; }
+            case 10 -> {
+                return false;
+            }
             case 11 -> {
                 if (exchangeCommands == null) {
                     io.println("Команда недоступна.");

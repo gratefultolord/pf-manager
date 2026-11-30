@@ -85,9 +85,15 @@ public final class ConsoleInput {
     public Optional<TransactionType> readOptionalTransactionType(String prompt) {
         while (true) {
             switch (io.readLine(prompt).strip()) {
-                case "", "0" -> { return Optional.empty(); }
-                case "1" -> { return Optional.of(TransactionType.INCOME); }
-                case "2" -> { return Optional.of(TransactionType.EXPENSE); }
+                case "", "0" -> {
+                    return Optional.empty();
+                }
+                case "1" -> {
+                    return Optional.of(TransactionType.INCOME);
+                }
+                case "2" -> {
+                    return Optional.of(TransactionType.EXPENSE);
+                }
                 default -> io.println("Введите 0 (все операции), 1 (доход) или 2 (расход).");
             }
         }
@@ -112,8 +118,12 @@ public final class ConsoleInput {
     public boolean readConfirmation(String prompt) {
         while (true) {
             switch (io.readLine(prompt).strip().toLowerCase(Locale.ROOT)) {
-                case "да", "д", "yes", "y" -> { return true; }
-                case "нет", "н", "no", "n" -> { return false; }
+                case "да", "д", "yes", "y" -> {
+                    return true;
+                }
+                case "нет", "н", "no", "n" -> {
+                    return false;
+                }
                 default -> io.println("Введите «да» или «нет».");
             }
         }

@@ -46,7 +46,9 @@ final class DataExchangeCommands {
 
                     """);
             switch (input.readInt("Выберите действие: ", 0, 5)) {
-                case 0 -> { return; }
+                case 0 -> {
+                    return;
+                }
                 case 1 -> exportWallet(Format.JSON);
                 case 2 -> exportWallet(Format.CSV);
                 case 3 -> importWallet(Format.JSON);
