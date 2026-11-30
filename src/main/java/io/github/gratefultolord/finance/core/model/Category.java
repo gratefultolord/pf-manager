@@ -34,7 +34,7 @@ public final class Category {
         this.name = normalizeName(name);
     }
 
-    private static String normalizeName(String name) {
+    static String normalizeName(String name) {
         String normalizedName = Objects.requireNonNull(name, "name must not be null").strip();
         if (normalizedName.isEmpty()) {
             throw new IllegalArgumentException("name must not be blank");
