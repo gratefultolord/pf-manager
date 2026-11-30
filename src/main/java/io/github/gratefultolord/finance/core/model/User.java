@@ -43,7 +43,15 @@ public final class User {
         return wallet;
     }
 
-    private static String normalizeUsername(String username) {
+    /**
+     * Validates a username and converts it to lowercase using {@link Locale#ROOT}.
+     *
+     * @param username the username to normalize
+     * @return the lowercase username
+     * @throws NullPointerException if {@code username} is null
+     * @throws IllegalArgumentException if the username has an invalid format
+     */
+    public static String normalizeUsername(String username) {
         Objects.requireNonNull(username, "username must not be null");
         if (!USERNAME_PATTERN.matcher(username).matches()) {
             throw new IllegalArgumentException("username must contain 3 to 20 ASCII letters, digits, or underscores");
