@@ -1,7 +1,9 @@
 package io.github.gratefultolord.finance.application.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -360,6 +362,102 @@ class FinanceServiceTest {
         session.clear();
 
         assertThrows(IllegalStateException.class, financeService::getSummary);
+    }
+
+    @Test
+    void shouldReturnEmptyTransactionHistory() {
+        startSession();
+
+        assertEquals(List.of(), financeService.getTransactions());
+    }
+
+    @Test
+    void shouldReturnTransactionsInInsertionOrder() {
+        Wallet wallet = startSession();
+        Category salary = wallet.createCategory(SALARY, TransactionType.INCOME);
+        Category food = wallet.createCategory(FOOD, TransactionType.EXPENSE);
+        LocalDateTime date = LocalDateTime.of(2026, 11, 30, 12, 0);
+        Transaction first = new Transaction(UUID.randomUUID(), BigDecimal.TEN,
+                TransactionType.INCOME, salary.getId(), date);
+        Transaction second = new Transaction(UUID.randomUUID(), BigDecimal.ONE,
+                TransactionType.EXPENSE, food.getId(), date.minusDays(1));
+        Transaction third = new Transaction(UUID.randomUUID(), BigDecimal.TWO,
+                TransactionType.INCOME, salary.getId(), date.plusDays(1));
+        wallet.addTransaction(first);
+        wallet.addTransaction(second);
+        wallet.addTransaction(third);
+
+        assertEquals(List.of(first, second, third), financeService.getTransactions());
+    }
+
+    @Test
+    void shouldReturnUnmodifiableTransactionHistory() {
+        Wallet wallet = startSession();
+        Category food = wallet.createCategory(FOOD, TransactionType.EXPENSE);
+        Transaction existing = financeService.addExpense(BigDecimal.ONE, FOOD);
+        Transaction another = Transaction.create(BigDecimal.TEN, TransactionType.EXPENSE, food.getId());
+        List<Transaction> history = financeService.getTransactions();
+
+        assertThrows(UnsupportedOperationException.class, () -> history.add(another));
+        assertThrows(UnsupportedOperationException.class, () -> history.remove(existing));
+        assertThrows(UnsupportedOperationException.class, history::clear);
+
+        assertEquals(List.of(existing), history);
+        assertEquals(List.of(existing), financeService.getTransactions());
+    }
+
+    @Test
+    void shouldReturnTransactionHistorySnapshot() {
+        Wallet wallet = startSession();
+        wallet.createCategory(SALARY, TransactionType.INCOME);
+        wallet.createCategory(FOOD, TransactionType.EXPENSE);
+        Transaction income = financeService.addIncome(BigDecimal.TEN, SALARY);
+        List<Transaction> before = financeService.getTransactions();
+
+        Transaction expense = financeService.addExpense(BigDecimal.ONE, FOOD);
+        List<Transaction> after = financeService.getTransactions();
+
+        assertEquals(List.of(income), before);
+        assertEquals(List.of(income, expense), after);
+    }
+
+    @Test
+    void shouldRejectHistoryWithoutActiveSession() {
+        assertThrows(IllegalStateException.class, financeService::getTransactions);
+    }
+
+    @Test
+    void shouldReturnIndependentHistoriesWhenSwitchingUsers() {
+        User alice = User.create("alice", PASSWORD_HASH);
+        User bob = User.create("bob", PASSWORD_HASH);
+        alice.getWallet().createCategory(FOOD, TransactionType.EXPENSE);
+        bob.getWallet().createCategory(FOOD, TransactionType.EXPENSE);
+        session.start(alice);
+        Transaction alicesExpense = financeService.addExpense(BigDecimal.ONE, FOOD);
+        List<Transaction> alicesHistory = financeService.getTransactions();
+
+        session.clear();
+        session.start(bob);
+        assertEquals(List.of(), financeService.getTransactions());
+        Transaction bobsExpense = financeService.addExpense(BigDecimal.TEN, FOOD);
+        assertEquals(List.of(bobsExpense), financeService.getTransactions());
+        session.clear();
+        session.start(alice);
+
+        assertEquals(List.of(alicesExpense), alicesHistory);
+        assertEquals(List.of(alicesExpense), financeService.getTransactions());
+    }
+
+    @Test
+    void shouldRejectHistoryAfterSessionEnds() {
+        Wallet wallet = startSession();
+        wallet.createCategory(FOOD, TransactionType.EXPENSE);
+        Transaction expense = financeService.addExpense(BigDecimal.ONE, FOOD);
+        assertEquals(List.of(expense), financeService.getTransactions());
+
+        session.clear();
+
+        assertThrows(IllegalStateException.class, financeService::getTransactions);
     }
 
     private Wallet startSession() {

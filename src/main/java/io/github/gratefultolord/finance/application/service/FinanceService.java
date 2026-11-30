@@ -1,6 +1,7 @@
 package io.github.gratefultolord.finance.application.service;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Objects;
 
 import io.github.gratefultolord.finance.application.dto.FinanceSummary;
@@ -28,6 +29,10 @@ public final class FinanceService {
     public FinanceSummary getSummary() {
         Wallet wallet = requireWallet();
         return new FinanceSummary(wallet.getTotalIncome(), wallet.getTotalExpenses(), wallet.getBalance());
+    }
+
+    public List<Transaction> getTransactions() {
+        return requireWallet().getTransactions();
     }
 
     private Transaction addTransaction(BigDecimal amount, String categoryName, TransactionType type) {
