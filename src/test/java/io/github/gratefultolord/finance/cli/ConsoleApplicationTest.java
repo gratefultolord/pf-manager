@@ -92,7 +92,8 @@ class ConsoleApplicationTest {
         String output = run("15", "не число", "3", "0");
 
         assertContains(output, "=== Помощь ===", "учёта личных финансов", "Регистрация", "Вход",
-                "Команды 1–8 личного кабинета пока недоступны", "выхода из аккаунта",
+                "Команды 1–8 личного кабинета позволяют добавлять доходы и расходы", "выхода из аккаунта",
+                "1250,50", "ГГГГ-ММ-ДД", "категории", "Для выхода из подменю выберите 0",
                 "завершения программы", "Данные хранятся только в памяти", GOODBYE);
         assertEquals(2, count(output, "Введите целое число от 0 до 3."));
         assertEquals(4, count(output, "Выберите действие:"));
@@ -180,22 +181,50 @@ class ConsoleApplicationTest {
     }
 
     @Test
-    void shouldShowAllAccountCommandsAndUsePlaceholdersWithoutFinancialChanges() {
+    void shouldRunEveryFinancialCommandAndReturnFromSubmenus() {
         User alice = register("alice");
         addIncome(alice, "500.125");
-        String output = run("2", "alice", PASSWORD, "11", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+        String output = run("2", "alice", PASSWORD, "11",
+                "1", "1", "200", "5", "2", "Еда", "2", "0", "2", "1", "100",
+                "3", "4", "6", "1", "1", "100", "2", "3", "1", "0",
+                "7", "1", "", "", "0", "1", "", "0", "8", "9", "10");
 
         assertContains(output, "Пользователь: alice", "Баланс: 500.125", "1. Добавить доход", "2. Добавить расход",
                 "3. Финансовая сводка", "4. История транзакций", "5. Управление категориями",
                 "6. Управление бюджетами", "7. Статистика", "8. Финансовые оповещения",
                 "9. Помощь", "0. Выйти из аккаунта", "10. Завершить работу", "=== Помощь ===", GOODBYE);
-        assertEquals(8, count(output, "Команда будет доступна после реализации финансового меню."));
+        assertContains(output, "Доход добавлен.", "Расход добавлен.", "Категория «Еда» создана.",
+                "=== Финансовая сводка ===", "Общие доходы: 700.125", "Общие расходы: 100.00",
+                "=== История транзакций ===", "Бюджет сохранён.", "Лимит исчерпан",
+                "=== Отфильтрованная история транзакций ===", "=== Финансовые оповещения ===");
+        assertFalse(output.contains("Команда будет доступна после реализации финансового меню."));
         assertEquals(1, count(output, "Введите целое число от 0 до 10."));
         assertFalse(session.isAuthenticated());
         session.start(alice);
         try {
-            assertEquals(1, financeService.getTransactions().size());
-            assertEquals(new BigDecimal("500.125"), financeService.getSummary().balance());
+            assertEquals(3, financeService.getTransactions().size());
+            assertEquals(new BigDecimal("600.125"), financeService.getSummary().balance());
+            assertEquals(new BigDecimal("100"), budgetService.findBudgetSummary("Еда").orElseThrow().limit());
+        } finally {
+            session.clear();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"6", "1\n1"})
+    void shouldClearSessionOnEofInsideFinancialCommand(String command) {
+        User alice = register("alice");
+        Transaction income = addIncome(alice, "500.125");
+
+        String output = run("2", "alice", PASSWORD, command);
+
+        assertContains(output, ACCOUNT_MENU, GOODBYE);
+        assertFalse(output.contains("Доход добавлен."));
+        assertFalse(session.isAuthenticated());
+        session.start(alice);
+        try {
+            assertEquals(List.of(income), financeService.getTransactions());
+            assertTrue(budgetService.getBudgetSummaries().isEmpty());
         } finally {
             session.clear();
         }

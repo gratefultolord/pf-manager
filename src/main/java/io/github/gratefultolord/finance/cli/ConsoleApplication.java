@@ -24,6 +24,7 @@ public final class ConsoleApplication {
     private final AuthService authService;
     private final UserSession session;
     private final FinanceService financeService;
+    private final FinancialCommands financialCommands;
 
     public ConsoleApplication(ConsoleIO io, AuthService authService, UserSession session, FinanceService financeService,
                               CategoryService categoryService, BudgetService budgetService,
@@ -32,10 +33,8 @@ public final class ConsoleApplication {
         this.authService = Objects.requireNonNull(authService, "authService must not be null");
         this.session = Objects.requireNonNull(session, "session must not be null");
         this.financeService = Objects.requireNonNull(financeService, "financeService must not be null");
-        Objects.requireNonNull(categoryService, "categoryService must not be null");
-        Objects.requireNonNull(budgetService, "budgetService must not be null");
-        Objects.requireNonNull(statisticsService, "statisticsService must not be null");
-        Objects.requireNonNull(notificationService, "notificationService must not be null");
+        this.financialCommands = new FinancialCommands(io, financeService, categoryService, budgetService,
+                statisticsService, notificationService);
         this.input = new ConsoleInput(io);
     }
 
@@ -99,7 +98,14 @@ public final class ConsoleApplication {
                 session.clear();
                 io.println("Вы вышли из аккаунта.");
             }
-            case 1, 2, 3, 4, 5, 6, 7, 8 -> io.println("Команда будет доступна после реализации финансового меню.");
+            case 1 -> financialCommands.addIncome();
+            case 2 -> financialCommands.addExpense();
+            case 3 -> financialCommands.showFinanceSummary();
+            case 4 -> financialCommands.showTransactionHistory();
+            case 5 -> financialCommands.manageCategories();
+            case 6 -> financialCommands.manageBudgets();
+            case 7 -> financialCommands.showStatistics();
+            case 8 -> financialCommands.showNotifications();
             case 9 -> showHelp();
             case 10 -> { return false; }
         }
@@ -173,9 +179,14 @@ public final class ConsoleApplication {
                 Сначала выберите «Регистрация», задайте имя и подтвердите пароль.
                 Затем выберите «Вход» и введите имя пользователя и пароль.
 
-                Команды 1–8 личного кабинета пока недоступны. Они предназначены для
-                учёта доходов и расходов, просмотра сводки и истории, управления
-                категориями и бюджетами, просмотра статистики и оповещений.
+                Команды 1–8 личного кабинета позволяют добавлять доходы и расходы,
+                смотреть сводку и историю, управлять категориями и бюджетами,
+                получать статистику и финансовые оповещения.
+                Суммы вводите целыми или дробными с точкой или запятой, например 1250,50.
+                В статистике можно задать включительный период в формате ГГГГ-ММ-ДД,
+                тип операции и категории. Enter оставляет дату без ограничения.
+                Названия с запятой вводите в режиме по одному названию на строку.
+                Для выхода из подменю выберите 0 («Назад»).
 
                 Для выхода из аккаунта выберите 0 в личном кабинете.
                 Для завершения программы выберите 10 в личном кабинете или 0 в главном меню.
