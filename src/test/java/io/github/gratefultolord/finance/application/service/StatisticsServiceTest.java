@@ -12,6 +12,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import io.github.gratefultolord.finance.application.dto.BudgetSummary;
+import io.github.gratefultolord.finance.application.dto.CategoryDto;
+import io.github.gratefultolord.finance.application.dto.CategoryStatistics;
 import io.github.gratefultolord.finance.application.dto.FinanceSummary;
 import io.github.gratefultolord.finance.application.dto.TransactionFilter;
 import io.github.gratefultolord.finance.application.session.UserSession;
@@ -28,6 +31,8 @@ class StatisticsServiceTest {
     private static final String PASSWORD_HASH = "example-hash";
     private static final String FOOD = "Еда";
     private static final String SALARY = "Зарплата";
+    private static final String BONUS = "Премия";
+    private static final String ENTERTAINMENT = "Развлечения";
     private static final String TRANSPORT = "Транспорт";
     private static final String TRAVEL = "Путешествия";
     private static final LocalDate NOVEMBER_START = LocalDate.of(2026, 11, 1);
@@ -118,6 +123,69 @@ class StatisticsServiceTest {
         assertThrows(IllegalStateException.class, () -> statisticsService.getSummary(TransactionFilter.all()));
     }
 
+    @Test
+    void shouldReturnNoCategoryStatisticsForEmptyWallet() {
+        startSession();
+
+        assertEquals(List.of(), statisticsService.getCategoryStatistics(TransactionFilter.all()));
+    }
+
+    @Test
+    void shouldAggregateFractionalAmountsByCategoryWithoutRounding() {
+        Wallet wallet = startSession();
+        Category food = wallet.createCategory(FOOD, TransactionType.EXPENSE);
+        Category transport = wallet.createCategory(TRANSPORT, TransactionType.EXPENSE);
+        LocalDateTime date = NOVEMBER_START.atStartOfDay();
+        addTransaction(wallet, food, "0.1", date);
+        addTransaction(wallet, transport, "1.005", date);
+        addTransaction(wallet, food, "0.2", date);
+        addTransaction(wallet, transport, "2.005", date);
+        addTransaction(wallet, food, "0.0001", date);
+
+        List<CategoryStatistics> statistics = statisticsService.getCategoryStatistics(TransactionFilter.all());
+
+        assertEquals(List.of(food.getId(), transport.getId()),
+                statistics.stream().map(CategoryStatistics::categoryId).toList());
+        assertAmount("0.3001", statistics.get(0).totalAmount());
+        assertAmount("3.010", statistics.get(1).totalAmount());
+    }
+
+    @Test
+    void shouldSortCategoryStatisticsByCurrentNameIgnoringCase() {
+        Wallet wallet = startSession();
+        LocalDateTime date = NOVEMBER_START.atStartOfDay();
+        for (String name : List.of("Zulu", "Bravo", "alpha")) {
+            addTransaction(wallet, wallet.createCategory(name, TransactionType.EXPENSE), "1", date);
+        }
+
+        List<String> names = statisticsService.getCategoryStatistics(TransactionFilter.all()).stream()
+                .map(CategoryStatistics::categoryName)
+                .toList();
+
+        assertEquals(List.of("alpha", "Bravo", "Zulu"), names);
+    }
+
+    @Test
+    void shouldRejectNullCategoryStatisticsFilterWithActiveSession() {
+        startSession();
+
+        assertThrows(NullPointerException.class, () -> statisticsService.getCategoryStatistics(null));
+    }
+
+    @Test
+    void shouldRejectCategoryStatisticsWithoutSessionAndAfterLogout() {
+        assertThrows(IllegalStateException.class, () -> statisticsService.getCategoryStatistics(TransactionFilter.all()));
+        assertThrows(IllegalStateException.class, () -> statisticsService.getCategoryStatistics(null));
+        Wallet wallet = startSession();
+        Category food = wallet.createCategory(FOOD, TransactionType.EXPENSE);
+        addTransaction(wallet, food, "800", NOVEMBER_START.atStartOfDay());
+        assertEquals(1, statisticsService.getCategoryStatistics(TransactionFilter.all()).size());
+
+        session.clear();
+
+        assertThrows(IllegalStateException.class, () -> statisticsService.getCategoryStatistics(TransactionFilter.all()));
+    }
+
     @Nested
     class WithTransactionHistory {
         private Wallet wallet;
@@ -137,8 +205,8 @@ class StatisticsServiceTest {
             food = wallet.createCategory(FOOD, TransactionType.EXPENSE);
             Category salary = wallet.createCategory(SALARY, TransactionType.INCOME);
             Category transport = wallet.createCategory(TRANSPORT, TransactionType.EXPENSE);
-            Category bonus = wallet.createCategory("Премия", TransactionType.INCOME);
-            Category entertainment = wallet.createCategory("Развлечения", TransactionType.EXPENSE);
+            Category bonus = wallet.createCategory(BONUS, TransactionType.INCOME);
+            Category entertainment = wallet.createCategory(ENTERTAINMENT, TransactionType.EXPENSE);
 
             octoberExpense = addTransaction(wallet, food, "500", NOVEMBER_START.minusDays(1).atTime(23, 59));
             salaryIncome = addTransaction(wallet, salary, "60000", NOVEMBER_START.atStartOfDay());
@@ -505,6 +573,247 @@ class StatisticsServiceTest {
 
             assertSummary(statisticsService.getSummary(filter), "0", "2000", "-2000");
         }
+
+        @Test
+        void shouldAggregateCategoriesAcrossFullHistory() {
+            assertEquals(List.of(
+                    expectedStatistics(earlyFoodExpense, FOOD, "2900"),
+                    expectedStatistics(salaryIncome, SALARY, "60000"),
+                    expectedStatistics(bonusIncome, BONUS, "3000"),
+                    expectedStatistics(entertainmentExpense, ENTERTAINMENT, "3000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")),
+                    statisticsService.getCategoryStatistics(TransactionFilter.all()));
+        }
+
+        @Test
+        void shouldMergeSeveralTransactionsFromSameCategoryIntoOneGroup() {
+            LocalDate day = NOVEMBER_START.plusDays(4);
+            addTransaction(wallet, food, "200", day.atTime(18, 0));
+            TransactionFilter filter = new TransactionFilter(day, day, null, Set.of());
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "1000")),
+                    statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldAggregateDifferentCategoriesIndependentlyEvenWhenTotalsMatch() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(BONUS, ENTERTAINMENT));
+
+            assertEquals(List.of(expectedStatistics(bonusIncome, BONUS, "3000"),
+                    expectedStatistics(entertainmentExpense, ENTERTAINMENT, "3000")),
+                    statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldAggregateCategoriesWithinSelectedPeriod() {
+            TransactionFilter filter = new TransactionFilter(NOVEMBER_START, NOVEMBER_END, null, Set.of());
+
+            assertEquals(List.of(
+                    expectedStatistics(earlyFoodExpense, FOOD, "2000"),
+                    expectedStatistics(salaryIncome, SALARY, "60000"),
+                    expectedStatistics(bonusIncome, BONUS, "3000"),
+                    expectedStatistics(entertainmentExpense, ENTERTAINMENT, "3000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")),
+                    statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldAggregateIncomeCategoriesOnly() {
+            TransactionFilter filter = new TransactionFilter(null, null, TransactionType.INCOME, Set.of());
+
+            assertEquals(List.of(expectedStatistics(salaryIncome, SALARY, "60000"),
+                    expectedStatistics(bonusIncome, BONUS, "3000")), statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldAggregateExpenseCategoriesOnlyWithPositiveAmounts() {
+            TransactionFilter filter = new TransactionFilter(null, null, TransactionType.EXPENSE, Set.of());
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900"),
+                    expectedStatistics(entertainmentExpense, ENTERTAINMENT, "3000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldAggregateSingleSelectedCategory() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(FOOD));
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900")),
+                    statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldAggregateMultipleSelectedCategories() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(FOOD, TRANSPORT));
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldCombineAllCriteriaWhenAggregatingCategories() {
+            TransactionFilter filter = new TransactionFilter(NOVEMBER_START, NOVEMBER_END, TransactionType.EXPENSE,
+                    Set.of(FOOD, TRANSPORT, SALARY));
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldAggregateKnownCategoriesWhenSomeNamesAreMissing() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(TRANSPORT, TRAVEL));
+
+            assertEquals(List.of(expectedStatistics(transportExpense, TRANSPORT, "1500")),
+                    statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldReturnNoCategoryStatisticsWhenAllNamesAreMissing() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(TRAVEL, "Связь"));
+
+            assertEquals(List.of(), statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldExcludeCategoryWithoutTransactions() {
+            wallet.createCategory(TRAVEL, TransactionType.EXPENSE);
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(FOOD, TRAVEL));
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900")),
+                    statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldExcludeCategoryWithoutTransactionsInSelectedPeriod() {
+            LocalDate day = NOVEMBER_START.plusDays(4);
+            TransactionFilter filter = new TransactionFilter(day, day, null, Set.of(FOOD, TRANSPORT));
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "800")),
+                    statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldAvoidDoubleCountingForDifferentCaseVariantsOfCategoryName() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(FOOD, "еда", "ЕДА"));
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900")),
+                    statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldPreserveCategoryIdAndTypeInStatistics() {
+            Category salary = wallet.findCategoryByName(SALARY).orElseThrow();
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(SALARY));
+
+            CategoryStatistics statistics = statisticsService.getCategoryStatistics(filter).getFirst();
+
+            assertEquals(salary.getId(), statistics.categoryId());
+            assertEquals(salary.getType(), statistics.type());
+        }
+
+        @Test
+        void shouldUseCategoryNameAfterRename() {
+            wallet.renameCategory(food.getId(), "Продукты");
+            TransactionFilter currentName = new TransactionFilter(null, null, null, Set.of("Продукты"));
+            TransactionFilter oldName = new TransactionFilter(null, null, null, Set.of(FOOD));
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, "Продукты", "2900")),
+                    statisticsService.getCategoryStatistics(currentName));
+            assertEquals(List.of(), statisticsService.getCategoryStatistics(oldName));
+        }
+
+        @Test
+        void shouldReturnUnmodifiableCategoryStatistics() {
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(FOOD));
+            List<CategoryStatistics> statistics = statisticsService.getCategoryStatistics(filter);
+
+            assertThrows(UnsupportedOperationException.class, () -> statistics.add(statistics.getFirst()));
+            assertThrows(UnsupportedOperationException.class, () -> statistics.removeFirst());
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900")), statistics);
+        }
+
+        @Test
+        void shouldKeepPreviousCategoryStatisticsAfterTransactionAndRename() {
+            TransactionFilter filter = new TransactionFilter(null, null, TransactionType.EXPENSE, Set.of());
+            List<CategoryStatistics> before = statisticsService.getCategoryStatistics(filter);
+
+            addTransaction(wallet, food, "200", NOVEMBER_END.atTime(13, 0));
+            wallet.renameCategory(food.getId(), "Продукты");
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900"),
+                    expectedStatistics(entertainmentExpense, ENTERTAINMENT, "3000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), before);
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, "Продукты", "3100"),
+                    expectedStatistics(entertainmentExpense, ENTERTAINMENT, "3000"),
+                    expectedStatistics(transportExpense, TRANSPORT, "1500")), statisticsService.getCategoryStatistics(filter));
+        }
+
+        @Test
+        void shouldMatchFinancialSummaryForFullAndFilteredHistory() {
+            TransactionFilter filtered = new TransactionFilter(NOVEMBER_START, NOVEMBER_END, TransactionType.EXPENSE,
+                    Set.of(FOOD, TRANSPORT, SALARY));
+
+            assertCategoryTotalsMatchSummary(TransactionFilter.all());
+            assertCategoryTotalsMatchSummary(filtered);
+        }
+
+        @Test
+        void shouldLeaveWalletStateUnchangedWhenAggregatingCategories() {
+            wallet.setBudget(food.getId(), new BigDecimal("4000"));
+            List<Transaction> history = wallet.getTransactions();
+            CategoryService categories = new CategoryService(session);
+            BudgetService budgets = new BudgetService(session);
+            List<CategoryDto> categorySnapshot = categories.getCategories();
+            List<BudgetSummary> budgetSnapshot = budgets.getBudgetSummaries();
+            TransactionFilter filter = new TransactionFilter(NOVEMBER_START, NOVEMBER_END, null, Set.of(FOOD));
+
+            List<CategoryStatistics> statistics = statisticsService.getCategoryStatistics(filter);
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2000")), statistics);
+            assertEquals(history, wallet.getTransactions());
+            assertEquals(categorySnapshot, categories.getCategories());
+            assertEquals(budgetSnapshot, budgets.getBudgetSummaries());
+        }
+
+        @Test
+        void shouldIsolateCategoryStatisticsWhenSwitchingUsers() {
+            User alice = session.requireCurrentUser();
+            TransactionFilter filter = new TransactionFilter(null, null, null, Set.of(FOOD));
+
+            session.clear();
+            User bob = User.create("bob", PASSWORD_HASH);
+            session.start(bob);
+            Wallet bobsWallet = bob.getWallet();
+            Category bobsFood = bobsWallet.createCategory(FOOD, TransactionType.EXPENSE);
+            Transaction bobsExpense = addTransaction(bobsWallet, bobsFood, "25", NOVEMBER_START.atStartOfDay());
+            assertEquals(List.of(expectedStatistics(bobsExpense, FOOD, "25")), statisticsService.getCategoryStatistics(filter));
+
+            session.clear();
+            session.start(alice);
+
+            assertEquals(List.of(expectedStatistics(earlyFoodExpense, FOOD, "2900")),
+                    statisticsService.getCategoryStatistics(filter));
+        }
+    }
+
+    private void assertCategoryTotalsMatchSummary(TransactionFilter filter) {
+        List<CategoryStatistics> statistics = statisticsService.getCategoryStatistics(filter);
+        FinanceSummary summary = statisticsService.getSummary(filter);
+
+        assertEquals(0, summary.totalIncome().compareTo(sumCategoryAmounts(statistics, TransactionType.INCOME)));
+        assertEquals(0, summary.totalExpenses().compareTo(sumCategoryAmounts(statistics, TransactionType.EXPENSE)));
+    }
+
+    private static BigDecimal sumCategoryAmounts(List<CategoryStatistics> statistics, TransactionType type) {
+        return statistics.stream()
+                .filter(category -> category.type() == type)
+                .map(CategoryStatistics::totalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static CategoryStatistics expectedStatistics(Transaction transaction, String name, String amount) {
+        return new CategoryStatistics(transaction.getCategoryId(), name, transaction.getType(), new BigDecimal(amount));
     }
 
     private Wallet startSession() {

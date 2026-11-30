@@ -2,15 +2,20 @@ package io.github.gratefultolord.finance.application.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import io.github.gratefultolord.finance.application.dto.CategoryStatistics;
 import io.github.gratefultolord.finance.application.dto.FinanceSummary;
 import io.github.gratefultolord.finance.application.dto.TransactionFilter;
 import io.github.gratefultolord.finance.application.session.UserSession;
+import io.github.gratefultolord.finance.core.model.Category;
 import io.github.gratefultolord.finance.core.model.Transaction;
 import io.github.gratefultolord.finance.core.model.Wallet;
 
@@ -53,6 +58,24 @@ public final class StatisticsService {
         }
 
         return new FinanceSummary(totalIncome, totalExpenses, totalIncome.subtract(totalExpenses));
+    }
+
+    public List<CategoryStatistics> getCategoryStatistics(TransactionFilter filter) {
+        Wallet wallet = requireWallet();
+        Map<UUID, BigDecimal> totalsByCategoryId = new HashMap<>();
+        for (Transaction transaction : getTransactions(filter)) {
+            totalsByCategoryId.merge(transaction.getCategoryId(), transaction.getAmount(), BigDecimal::add);
+        }
+
+        return totalsByCategoryId.entrySet().stream()
+                .map(entry -> {
+                    UUID categoryId = entry.getKey();
+                    Category category = wallet.findCategoryById(categoryId)
+                            .orElseThrow(() -> new IllegalStateException("Transaction category not found: " + categoryId));
+                    return new CategoryStatistics(categoryId, category.getName(), category.getType(), entry.getValue());
+                })
+                .sorted(Comparator.comparing(CategoryStatistics::categoryName, String.CASE_INSENSITIVE_ORDER))
+                .toList();
     }
 
     private Wallet requireWallet() {
