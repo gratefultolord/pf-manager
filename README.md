@@ -139,8 +139,29 @@ python3 scripts/smoke-test.py
 Отчёты находятся в `target/surefire-reports/`, `target/checkstyle-result.xml`,
 `target/site/jacoco/index.html` и `target/site/jacoco/jacoco.xml`. Smoke-тест
 запускает JAR в двух отдельных JVM с временной директорией и проверяет восстановление
-состояния. Эти запуски не входят в покрытие JaCoCo. Workflow GitHub Actions
-выполняет сборку и smoke-тест и публикует отчёты и JAR.
+состояния. Эти запуски не входят в покрытие JaCoCo.
+
+## CI/CD
+
+[Конфигурация GitHub Actions](.github/workflows/ci-cd.yml) запускает проверки
+при каждом push в любую ветку, при отправке тега и при открытии или обновлении
+pull request в `main`. Проверки также можно запустить вручную через **Run workflow**
+на [странице CI/CD](https://github.com/gratefultolord/pf-manager/actions/workflows/ci-cd.yml).
+
+1. **Build & Test** устанавливает Temurin 21 и выполняет `mvn -B clean verify`.
+   Действие `actions/setup-java` кэширует зависимости Maven. Ключ кэша учитывает
+   содержимое `pom.xml`. Maven загружает недостающие зависимости при сборке.
+2. **Smoke Test** скачивает исполняемый JAR из первой джобы и запускает
+   `scripts/smoke-test.py`. Скрипт проверяет операции с кошельками и сохранение
+   данных между двумя запусками приложения.
+3. **Deploy** выполняется после успешных проверок только при push тега `v*`
+   (например, `v0.1.0`). GitHub CLI создаёт [релиз](https://github.com/gratefultolord/pf-manager/releases)
+   и прикрепляет к нему тот же JAR без повторной сборки. Только эта джоба
+   получает право записи в репозиторий.
+
+В разделе **Artifacts** на странице запуска в течение 30 дней доступны
+`pf-manager` (исполняемый JAR) и `quality-reports` (Surefire, JaCoCo и Checkstyle).
+Если сборка завершится ошибкой, workflow сохранит доступные отчёты для диагностики.
 
 ## Ограничения
 
