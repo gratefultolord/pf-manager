@@ -1,0 +1,101 @@
+name: CI/CD
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build & Test
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: pom.xml
+
+      - name: Verify build and quality gates
+        run: mvn -B clean verify
+
+      - name: Upload verification reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: quality-reports
+          path: |
+            target/surefire-reports/
+            target/site/jacoco/
+            target/checkstyle-result.xml
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload runnable JAR
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: pf-manager
+          path: target/pf-manager-*.jar
+          if-no-files-found: error
+          retention-days: 30
+
+  smoke:
+    name: Smoke Test
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the smoke test
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download runnable JAR
+        uses: actions/download-artifact@v8
+        with:
+          name: pf-manager
+          path: target
+
+      - name: Test the downloaded JAR in two JVMs
+        run: python3 scripts/smoke-test.py target/pf-manager-*.jar
+
+  deploy:
+    name: Deploy
+    needs: smoke
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download tested JAR
+        uses: actions/download-artifact@v8
+        with:
+          name: pf-manager
+          path: target
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" target/pf-manager-*.jar \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
