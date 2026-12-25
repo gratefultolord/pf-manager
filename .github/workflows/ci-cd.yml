@@ -99,3 +99,56 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" target/pf-manager-*.jar \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+
+  docker:
+    name: Docker Build & Push
+    needs: smoke
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/docker-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Generate image tag and OCI labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: |
+            type=match,pattern=^docker-v([0-9]+\.[0-9]+\.[0-9]+)$,group=1
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Reject invalid version tags
+        if: steps.meta.outputs.tags == ''
+        run: |
+          echo "::error::Expected a Git tag like docker-v0.1.0"
+          exit 1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image to GHCR
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

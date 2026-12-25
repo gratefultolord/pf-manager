@@ -1,0 +1,6 @@
+# Only Maven inputs belong in the build context.
+**
+!pom.xml
+!config/checkstyle/checkstyle.xml
+!src/main/java/**/*.java
+!src/main/resources/**

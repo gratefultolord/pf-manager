@@ -28,6 +28,37 @@ JAR включает зависимости. Стек проекта — Java 21
 Jackson 2.21.9, Apache Commons CSV 1.14.1, Maven Shade 3.6.2,
 JaCoCo 0.8.16, Checkstyle 14.5.0 и GitHub Actions.
 
+## Запуск в Docker
+
+Для контейнера нужен Docker с поддержкой Linux-контейнеров. Java уже есть в образе.
+После публикации версии `0.1.0` в [GitHub Container Registry](https://github.com/gratefultolord/pf-manager/pkgs/container/pf-manager)
+скачайте образ для `linux/amd64` и откройте интерактивное меню:
+
+```sh
+docker pull ghcr.io/gratefultolord/pf-manager:0.1.0
+docker run --rm -it -v pf-manager-data:/app/data ghcr.io/gratefultolord/pf-manager:0.1.0
+```
+
+Для проверки зарегистрируйте демонстрационного пользователя, войдите и добавьте
+доход. Завершите программу командой `10` в личном кабинете. Повторите команду
+`docker run`, войдите и откройте сводку (`3`). Баланс должен сохраниться.
+Docker удаляет завершившийся контейнер, а именованный том `pf-manager-data`
+остаётся. Используйте один контейнер на том из-за блокировки каталога данных.
+Файлы экспорта в рабочей директории `/app` находятся вне этого тома.
+
+Для локальной сборки выполните из корня проекта:
+
+```sh
+docker build -t pf-manager:local .
+docker run --rm -it -v pf-manager-local-data:/app/data pf-manager:local
+```
+
+В [Dockerfile](Dockerfile) стадия `build` собирает JAR с помощью Maven и JDK 21.
+Стадия `runtime` использует Temurin JRE 21 и копирует из `build` только JAR.
+Команда `java -jar /opt/pf-manager.jar` выполняется с UID и GID 10001.
+[.dockerignore](.dockerignore) ограничивает контекст сборки исходниками приложения,
+ресурсами, конфигурацией Checkstyle и `pom.xml`.
+
 ## Как пользоваться
 
 Гостевое меню предлагает регистрацию (`1`), вход (`2`), справку (`3`) и выход (`0`).
@@ -157,7 +188,33 @@ pull request в `main`. Проверки также можно запустит�
 3. **Deploy** выполняется после успешных проверок только при push тега `v*`
    (например, `v0.1.0`). GitHub CLI создаёт [релиз](https://github.com/gratefultolord/pf-manager/releases)
    и прикрепляет к нему тот же JAR без повторной сборки. Только эта джоба
-   получает право записи в репозиторий.
+   получает `contents: write`.
+4. **Docker Build & Push** запускается после **Smoke Test** при push тега
+   `docker-vX.Y.Z`, где X, Y и Z — числа. Например, для `docker-v0.1.0`
+   результатом будет `ghcr.io/gratefultolord/pf-manager:0.1.0`.
+   Ветки, pull request, ручные запуски и теги JAR `v*` не публикуют образ.
+
+### Публикация образа в GHCR
+
+Чтобы выпустить новую версию, выберите проверенный коммит с Dockerfile
+и workflow, затем отправьте новый тег. Пример для первой версии:
+
+```sh
+git tag docker-v0.1.0
+git push origin refs/tags/docker-v0.1.0
+```
+
+Джоба получает исходники через `actions/checkout`. Действие `docker/metadata-action`
+извлекает номер версии из Git-тега, формирует имя образа и метки OCI с адресом
+репозитория и SHA коммита. Тег `latest` отключён. Если после `docker-v` указан
+неверный формат версии, джоба завершается до входа в GHCR.
+
+`docker/setup-buildx-action` настраивает Buildx. Действие `docker/login-action`
+входит в `ghcr.io` с временным `GITHUB_TOKEN`. Только джоба `docker` получает
+`packages: write`. Действие `docker/build-push-action` за один шаг собирает образ
+из Dockerfile, назначает подготовленный тег и отправляет результат в GHCR.
+После первой публикации для скачивания без авторизации установите для пакета
+`pf-manager` видимость **Public** в **Package settings**.
 
 В разделе **Artifacts** на странице запуска в течение 30 дней доступны
 `pf-manager` (исполняемый JAR) и `quality-reports` (Surefire, JaCoCo и Checkstyle).
